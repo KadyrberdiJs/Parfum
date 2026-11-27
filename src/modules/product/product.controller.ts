@@ -125,6 +125,14 @@ export class ProductController {
   findManaged(@CurrentUser() user: AuthUser, @Query() query: PaginationDto) {
     return this.productService.findManaged(user, query);
   }
+  @Get('manage/:id')
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  findManagedOne(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.productService.findManagedOne(id, user);
+  }
   @Get(':id')
   @Public()
   findOne(@Param('id', ParseIntPipe) id: number) {

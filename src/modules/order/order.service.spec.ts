@@ -13,6 +13,7 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { LoadedCart, LoadedVariant } from '../cart/cart.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { OrderQueryDto } from './dto/order-query.dto';
 import { UpdateDeliveryFeeDto } from './dto/update-delivery-fee.dto';
 import { OrderService } from './order.service';
 
@@ -499,6 +500,21 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
       deliveryFee: '40.00',
       total: '160.00',
     });
+  });
+
+  it('lets shop managers filter their orders by status', async () => {
+    db.order.findMany.mockResolvedValue([]);
+    await service.findManaged(
+      seller,
+      Object.assign(new OrderQueryDto(), { status: OrderStatus.PENDING }),
+    );
+    expect(db.order.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          AND: [{ shop: { ownerId: seller.id } }, { status: 'PENDING' }],
+        },
+      }),
+    );
   });
 
   it('throws NotFoundException when a user requests an inaccessible order', async () => {

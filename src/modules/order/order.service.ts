@@ -22,6 +22,7 @@ import {
 import { stockConflicts } from '../cart/cart-stock';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { OrderQueryDto } from './dto/order-query.dto';
 import { MIN_DELIVERY_FEE_TMT } from './dto/update-delivery-fee.dto';
 import { giftFeeOf, groupItemsByShop, presentOrder } from './helper';
 import { buildItemSnapshot } from './order-snapshot';
@@ -71,10 +72,15 @@ export class OrderService {
   // Returns orders belonging to the seller's shops for store management.
   async findManaged(
     user: AuthUser,
-    query: PaginationDto = new PaginationDto(),
+    query: OrderQueryDto = new OrderQueryDto(),
   ) {
     const orders = await this.prisma.order.findMany({
-      where: ownedOrderWhere(user),
+      where: {
+        AND: [
+          ownedOrderWhere(user),
+          query.status ? { status: query.status } : {},
+        ],
+      },
       include: orderInclude,
       skip: query.skip,
       take: query.limit,

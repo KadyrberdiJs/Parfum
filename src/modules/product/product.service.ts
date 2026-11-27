@@ -195,13 +195,24 @@ export class ProductService {
 
   async findManaged(user: AuthUser, query: PaginationDto) {
     const products = await this.prisma.product.findMany({
-      include: { variants: true, images: orderedImages },
+      include: publicProductInclude,
       where: ownedProductWhere(user),
       skip: query.skip,
       take: query.limit,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     return products.map((product) => this.present(product));
+  }
+
+  // One product for its manager, hidden or not.
+  async findManagedOne(id: number, user: AuthUser) {
+    const product = await this.prisma.product.findFirst({
+      where: { id, AND: [ownedProductWhere(user)] },
+      include: publicProductInclude,
+    });
+    if (!product)
+      throw new NotFoundException(`Product with id:${id} not found!`);
+    return this.present(product);
   }
 
   async findOne(id: number) {

@@ -22,6 +22,7 @@ import { CartRequestGuard } from '../cart/cart-request.guard';
 import { CartSession } from '../cart/cart-session';
 import type { CartRequest } from '../cart/cart.types';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { OrderQueryDto } from './dto/order-query.dto';
 import { UpdateDeliveryFeeDto } from './dto/update-delivery-fee.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { OrderService } from './order.service';
@@ -51,7 +52,7 @@ export class OrderController {
   // Lists all orders across shops owned by the seller or super admin.
   @Get('manage')
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
-  findManaged(@CurrentUser() user: AuthUser, @Query() query: PaginationDto) {
+  findManaged(@CurrentUser() user: AuthUser, @Query() query: OrderQueryDto) {
     return this.orders.findManaged(user, query);
   }
 
