@@ -125,6 +125,8 @@ export function presentCart(cart: LoadedCart | null) {
       variantId: variant.id,
       productId: variant.productId,
       productName: variant.product.name,
+      productSlug: variant.product.slug,
+      brand: variant.product.brand,
       shopId: variant.product.shopId,
       imageUrl: variant.product.images[0]?.image.url ?? null,
       ml: variant.ml,

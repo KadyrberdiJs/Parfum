@@ -17,6 +17,9 @@ import { ShopModule } from './modules/shop/shop.module';
 import { CategoryModule } from './modules/category/category.module';
 import { ProductModule } from './modules/product/product.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { CollectionModule } from './modules/collection/collection.module';
+import { GiftPackageModule } from './modules/gift-package/gift-package.module';
+import { HomeModule } from './modules/home/home.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
@@ -34,6 +37,9 @@ import { AuthModule } from './modules/auth/auth.module';
     AuthModule,
     CartModule,
     OrderModule,
+    CollectionModule,
+    GiftPackageModule,
+    HomeModule,
   ],
   controllers: [AppController],
   providers: [

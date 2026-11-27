@@ -38,6 +38,7 @@ function makeVariant(
     product: {
       id: productId,
       name: `Perfume ${productId}`,
+      slug: `perfume-${productId}`,
       brand: 'Dior',
       images: [{ image: { url: `/uploads/images/${productId}.avif` } }],
       shopId,
@@ -74,6 +75,7 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
     cartItem: { deleteMany: jest.fn() },
     product: { updateMany: jest.fn(), findUniqueOrThrow: jest.fn() },
     stockMovement: { create: jest.fn() },
+    giftPackage: { findFirst: jest.fn() },
     order: {
       create: jest.fn(),
       findMany: jest.fn(),
@@ -411,6 +413,92 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
         { type: 'body', metatype: UpdateDeliveryFeeDto },
       ),
     ).resolves.toEqual({ deliveryFee: 20 });
+  });
+
+  it('adds the chosen gift wrapping to the total and keeps a snapshot of it', async () => {
+    db.cart.findUnique.mockResolvedValue(
+      makeCart([{ variant: makeVariant(11, 10, '25.00'), quantity: 2 }]),
+    );
+    db.giftPackage.findFirst.mockResolvedValue({
+      id: 3,
+      name: 'Signature gift',
+      price: new Prisma.Decimal('70.00'),
+    });
+
+    const [order] = await service.placeOrder(
+      { userId: customer.id },
+      {
+        fullName: 'Kemal',
+        phone: '+99365123456',
+        fulfillmentType: FulfillmentType.DELIVERY,
+        address: 'Magtymguly avenue 12',
+        giftPackageId: 3,
+        giftRecipient: 'Aylar',
+        giftMessage: 'Happy birthday',
+      },
+    );
+
+    expect(db.giftPackage.findFirst).toHaveBeenCalledWith({
+      where: { id: 3, isActive: true },
+      select: { id: true, name: true, price: true },
+    });
+    expect(order).toMatchObject({
+      giftPackageId: 3,
+      giftPackageName: 'Signature gift',
+      giftRecipient: 'Aylar',
+      giftMessage: 'Happy birthday',
+      itemsTotal: '50.00',
+      giftFee: '70.00',
+      deliveryFee: '20.00',
+      total: '140.00',
+    });
+  });
+
+  it('rejects a retired gift package before any stock is deducted', async () => {
+    db.cart.findUnique.mockResolvedValue(
+      makeCart([{ variant: makeVariant(11, 10, '25.00'), quantity: 1 }]),
+    );
+    db.giftPackage.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.placeOrder(
+        { userId: customer.id },
+        {
+          fullName: 'Kemal',
+          phone: '+99365123456',
+          fulfillmentType: FulfillmentType.PICKUP,
+          giftPackageId: 9,
+        },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(db.product.updateMany).not.toHaveBeenCalled();
+    expect(db.order.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps the gift fee when the delivery fee changes', async () => {
+    const order = {
+      id: 77,
+      shopId: 10,
+      status: OrderStatus.CONFIRMED,
+      fulfillmentType: FulfillmentType.DELIVERY,
+      itemsTotal: new Prisma.Decimal('50.00'),
+      giftFee: new Prisma.Decimal('70.00'),
+      deliveryFee: new Prisma.Decimal('20.00'),
+      total: new Prisma.Decimal('140.00'),
+      items: [],
+    };
+    db.order.findFirst.mockResolvedValue(order);
+    db.order.update.mockImplementation(
+      ({ data }: { data: Record<string, unknown> }) =>
+        Promise.resolve({ ...order, ...data }),
+    );
+
+    const updated = await service.updateDeliveryFee(77, 40, seller);
+    expect(updated).toMatchObject({
+      giftFee: '70.00',
+      deliveryFee: '40.00',
+      total: '160.00',
+    });
   });
 
   it('throws NotFoundException when a user requests an inaccessible order', async () => {

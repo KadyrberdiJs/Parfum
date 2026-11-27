@@ -23,10 +23,12 @@ import { stockConflicts } from '../cart/cart-stock';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { MIN_DELIVERY_FEE_TMT } from './dto/update-delivery-fee.dto';
-import { groupItemsByShop, presentOrder } from './helper';
+import { giftFeeOf, groupItemsByShop, presentOrder } from './helper';
 import { buildItemSnapshot } from './order-snapshot';
 import { deductCartStock, returnOrderStock } from './order-stock';
 import { LoadedOrder, orderInclude } from './order.types';
+
+type GiftChoice = { id: number; name: string; price: Prisma.Decimal };
 
 @Injectable()
 export class OrderService {
@@ -37,12 +39,14 @@ export class OrderService {
     return this.transaction(async (transaction) => {
       const cart = await this.requireNonEmptyCart(transaction, owner);
       this.ensureCartAvailable(cart);
+      const gift = await this.findGiftPackage(transaction, dto.giftPackageId);
       await deductCartStock(transaction, cart, owner.userId);
       const orders = await this.createShopOrders(
         transaction,
         cart,
         owner.userId,
         dto,
+        gift,
       );
       await transaction.cartItem.deleteMany({ where: { cartId: cart.id } });
       return orders.map((order) => presentOrder(order));
@@ -131,7 +135,7 @@ export class OrderService {
         where: { id: order.id },
         data: {
           deliveryFee: nextFee,
-          total: order.itemsTotal.plus(nextFee),
+          total: order.itemsTotal.plus(giftFeeOf(order)).plus(nextFee),
         },
         include: orderInclude,
       });
@@ -193,13 +197,41 @@ export class OrderService {
     }
   }
 
+  // Loads the chosen gift wrapping; an unknown or retired package is rejected before any stock moves.
+  private async findGiftPackage(
+    transaction: Prisma.TransactionClient,
+    giftPackageId: number | undefined,
+  ): Promise<GiftChoice | null> {
+    if (!giftPackageId) return null;
+    const giftPackage = await transaction.giftPackage.findFirst({
+      where: { id: giftPackageId, isActive: true },
+      select: { id: true, name: true, price: true },
+    });
+    if (!giftPackage)
+      throw new BadRequestException(
+        'This gift wrapping is no longer available',
+      );
+    return giftPackage;
+  }
+
   // Generates an Order record for each shop represented in the cart.
   private async createShopOrders(
     transaction: Prisma.TransactionClient,
     cart: LoadedCart,
     userId: number | undefined,
     dto: CreateOrderDto,
+    gift: GiftChoice | null,
   ): Promise<LoadedOrder[]> {
+    const giftFee = gift ? gift.price : new Prisma.Decimal(0);
+    const giftData = gift
+      ? {
+          giftPackageId: gift.id,
+          giftPackageName: gift.name,
+          giftFee,
+          giftRecipient: dto.giftRecipient || null,
+          giftMessage: dto.giftMessage || null,
+        }
+      : {};
     const itemsByShop = groupItemsByShop(cart.items);
     const defaultDeliveryFee =
       dto.fulfillmentType === FulfillmentType.DELIVERY
@@ -231,7 +263,8 @@ export class OrderService {
           fulfillmentType: dto.fulfillmentType,
           itemsTotal,
           deliveryFee: defaultDeliveryFee,
-          total: itemsTotal.plus(defaultDeliveryFee),
+          ...giftData,
+          total: itemsTotal.plus(giftFee).plus(defaultDeliveryFee),
           items: { create: snapshotItems },
         },
         include: orderInclude,

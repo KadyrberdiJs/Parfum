@@ -25,6 +25,7 @@ function variant(
     product: {
       id: productId,
       name: 'Imagination',
+      slug: 'imagination',
       brand: 'Louis Vuitton',
       images: [],
       shopId: 1,

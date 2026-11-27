@@ -25,6 +25,13 @@ model Order {
   status          OrderStatus     @default(PENDING)
   itemsTotal      Decimal         @map("items_total") @db.Decimal(10, 2)
   deliveryFee     Decimal         @map("delivery_fee") @db.Decimal(10, 2)
+  // Gift wrapping chosen at checkout: a snapshot, so later package edits never change the order.
+  giftPackageId   Int?            @map("gift_package_id")
+  giftPackage     GiftPackage?    @relation(fields: [giftPackageId], references: [id], onDelete: SetNull)
+  giftPackageName String?         @map("gift_package_name")
+  giftFee         Decimal         @default(0) @map("gift_fee") @db.Decimal(10, 2)
+  giftRecipient   String?         @map("gift_recipient")
+  giftMessage     String?         @map("gift_message")
   total           Decimal         @db.Decimal(10, 2)
   items           OrderItem[]
   createdAt       DateTime        @default(now()) @map("created_at")

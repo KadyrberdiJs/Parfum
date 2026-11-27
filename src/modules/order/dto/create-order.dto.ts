@@ -1,8 +1,10 @@
 import { Transform } from 'class-transformer';
 import {
   IsEnum,
+  IsInt,
   IsNotEmpty,
   IsOptional,
+  IsPositive,
   IsString,
   Matches,
   MaxLength,
@@ -48,4 +50,24 @@ export class CreateOrderDto {
   @IsString()
   @MaxLength(500)
   note?: string;
+
+  // Optional paid gift wrapping; its price is added to each order the cart becomes.
+  @IsOptional()
+  @IsInt()
+  @IsPositive()
+  giftPackageId?: number;
+
+  // Name written on the gift label ("for Aylar").
+  @ValidateIf((dto: CreateOrderDto) => dto.giftRecipient !== undefined)
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(60)
+  giftRecipient?: string;
+
+  // Message printed on the gift card.
+  @ValidateIf((dto: CreateOrderDto) => dto.giftMessage !== undefined)
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(300)
+  giftMessage?: string;
 }

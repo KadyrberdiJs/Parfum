@@ -11,9 +11,15 @@ import { PaginationDto } from '../../common/pagination.dto';
 import { Prisma } from '../../../generated/prisma/client';
 import { ownedProductWhere, ownedShopWhere } from '../../common/auth/ownership';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { ImageLink, withImageList } from '../image/image-links';
+import { ImageLink } from '../image/image-links';
 import { ImageService } from '../image/image.service';
 import { orderedImages } from './product-image.service';
+import { ProductQueryDto } from './dto/product-query.dto';
+import {
+  presentProduct,
+  publicProductInclude,
+  publicProductWhere,
+} from './product-presenter';
 
 @Injectable()
 export class ProductService {
@@ -73,15 +79,118 @@ export class ProductService {
     }
   }
 
-  async findAll(query: PaginationDto = new PaginationDto()) {
+  // Storefront listing: filter by category, collection, search text or ids; sort by date, name or price.
+  async findAll(query: ProductQueryDto = new ProductQueryDto()) {
+    const where = await this.buildPublicWhere(query);
+    const sort = query.sort ?? 'newest';
+    if (sort === 'price_asc' || sort === 'price_desc') {
+      return this.findSortedByPrice(where, query, sort);
+    }
     const products = await this.prisma.product.findMany({
-      where: { isActive: true, shop: { status: 'APPROVED' } },
+      where,
       skip: query.skip,
       take: query.limit,
-      include: { variants: true, category: true, images: orderedImages },
+      include: publicProductInclude,
+      orderBy:
+        sort === 'name'
+          ? [{ name: 'asc' }, { id: 'asc' }]
+          : [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    return products.map((product) => presentProduct(product));
+  }
+
+  // Products for a landing-page block: a collection keeps its own order, a category shows the newest first.
+  async findShowcase(
+    source: { categoryId?: number | null; collectionId?: number | null },
+    limit: number,
+  ) {
+    if (source.collectionId) {
+      const links = await this.prisma.productCollection.findMany({
+        where: {
+          collectionId: source.collectionId,
+          product: publicProductWhere,
+        },
+        orderBy: [{ position: 'asc' }, { productId: 'asc' }],
+        take: limit,
+        select: { product: { include: publicProductInclude } },
+      });
+      return links.map((link) => presentProduct(link.product));
+    }
+    if (!source.categoryId) return [];
+    const categoryIds = await this.withChildCategories([source.categoryId]);
+    const products = await this.prisma.product.findMany({
+      where: { ...publicProductWhere, categoryId: { in: categoryIds } },
+      take: limit,
+      include: publicProductInclude,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
-    return products.map((product) => this.present(product));
+    return products.map((product) => presentProduct(product));
+  }
+
+  private async buildPublicWhere(
+    query: ProductQueryDto,
+  ): Promise<Prisma.ProductWhereInput> {
+    const where: Prisma.ProductWhereInput = { ...publicProductWhere };
+    if (query.categoryId || query.category) {
+      const roots = await this.prisma.category.findMany({
+        where: query.categoryId
+          ? { id: query.categoryId }
+          : { slug: query.category },
+        select: { id: true },
+      });
+      where.categoryId = {
+        in: await this.withChildCategories(roots.map((root) => root.id)),
+      };
+    }
+    if (query.collection) {
+      where.collections = {
+        some: { collection: { slug: query.collection, isActive: true } },
+      };
+    }
+    if (query.q) {
+      where.OR = [
+        { name: { contains: query.q, mode: 'insensitive' } },
+        { brand: { contains: query.q, mode: 'insensitive' } },
+      ];
+    }
+    if (query.ids?.length) where.id = { in: query.ids };
+    return where;
+  }
+
+  private async withChildCategories(ids: number[]) {
+    if (ids.length === 0) return [];
+    const children = await this.prisma.category.findMany({
+      where: { parentId: { in: ids } },
+      select: { id: true },
+    });
+    return [...ids, ...children.map((child) => child.id)];
+  }
+
+  // Orders by each product's cheapest size, then loads that page of products in the same order.
+  private async findSortedByPrice(
+    where: Prisma.ProductWhereInput,
+    query: ProductQueryDto,
+    sort: 'price_asc' | 'price_desc',
+  ) {
+    const direction = sort === 'price_asc' ? 'asc' : 'desc';
+    const cheapest = await this.prisma.productVariant.groupBy({
+      by: ['productId'],
+      where: { product: where },
+      _min: { price: true },
+      orderBy: [{ _min: { price: direction } }, { productId: 'desc' }],
+      skip: query.skip,
+      take: query.limit,
+    });
+    const ids = cheapest.map((row) => row.productId);
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: ids } },
+      include: publicProductInclude,
+    });
+    const byId = new Map(products.map((product) => [product.id, product]));
+    return ids.flatMap((id) => {
+      const product = byId.get(id);
+      return product ? [presentProduct(product)] : [];
+    });
   }
 
   async findManaged(user: AuthUser, query: PaginationDto) {
@@ -97,19 +206,26 @@ export class ProductService {
 
   async findOne(id: number) {
     const product = await this.prisma.product.findUnique({
-      where: { id, isActive: true, shop: { status: 'APPROVED' } },
-      include: {
-        variants: true,
-        category: true,
-        shop: true,
-        images: orderedImages,
-      },
+      where: { id, ...publicProductWhere },
+      include: { ...publicProductInclude, shop: true },
     });
 
     if (!product) {
       throw new NotFoundException(`Product with id:${id} not found!`);
     }
-    return this.present(product);
+    return presentProduct(product);
+  }
+
+  // The storefront links products by slug (/products/oud-wood).
+  async findBySlug(slug: string) {
+    const product = await this.prisma.product.findUnique({
+      where: { slug, ...publicProductWhere },
+      include: { ...publicProductInclude, shop: true },
+    });
+    if (!product) {
+      throw new NotFoundException(`Product "${slug}" not found!`);
+    }
+    return presentProduct(product);
   }
 
   async update(id: number, dto: UpdateProductDto, user: AuthUser) {
@@ -199,7 +315,6 @@ export class ProductService {
     return this.present(product);
   }
 
-  // Shapes a loaded product for API responses: flat image list plus stock availability per variant.
   private present<
     T extends {
       images: ImageLink[];
@@ -207,20 +322,7 @@ export class ProductService {
       variants: { ml: number }[];
     },
   >(product: T) {
-    return this.withAvailability(withImageList(product));
-  }
-
-  private withAvailability<
-    T extends { stockMl: number; variants: { ml: number }[] },
-  >(product: T) {
-    return {
-      ...product,
-      variants: product.variants.map((variant) => ({
-        ...variant,
-        available: product.stockMl >= variant.ml,
-        maxQuantity: Math.floor(product.stockMl / variant.ml),
-      })),
-    };
+    return presentProduct(product);
   }
 
   private buildVariantChanges(

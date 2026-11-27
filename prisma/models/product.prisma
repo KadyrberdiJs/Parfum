@@ -13,6 +13,7 @@ model Product {
   stockMovements StockMovement[]
   orderItems     OrderItem[]
   images         ProductImage[]
+  collections    ProductCollection[]
   variants       ProductVariant[]
   createdAt      DateTime         @default(now()) @map("created_at")
   updatedAt      DateTime         @updatedAt @map("updated_at")

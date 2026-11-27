@@ -1,0 +1,105 @@
+// Editable landing page. Sections render top to bottom by position; what a section shows depends on its type:
+// HERO          items are slides (eyebrow, title, link, up to two images each)
+// PRODUCT_TABS  section title/body/link + items are tabs, each pointing at a category or collection
+// TILES         items are image tiles (eyebrow, title, link)
+// FEATURED      one image + a category or collection whose products fill the carousel ("Perfumes for Winter")
+// EDITORIAL     title, body, one image with a caption (eyebrow) and a link
+// GIFTS         like EDITORIAL, followed by the active gift packages; the page's #gift anchor
+// SERVICES      items are short service blurbs (eyebrow names an icon: refill, phone, instagram, gift, truck)
+enum HomeSectionType {
+  HERO
+  PRODUCT_TABS
+  TILES
+  FEATURED
+  EDITORIAL
+  GIFTS
+  SERVICES
+}
+
+model HomeSection {
+  id           Int                @id @default(autoincrement())
+  type         HomeSectionType
+  position     Int                @default(0)
+  isActive     Boolean            @default(true) @map("is_active")
+  eyebrow      String?
+  title        String?
+  body         String?
+  linkLabel    String?            @map("link_label")
+  linkUrl      String?            @map("link_url")
+  categoryId   Int?               @map("category_id")
+  category     Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  collectionId Int?               @map("collection_id")
+  collection   Collection?        @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  images       HomeSectionImage[]
+  items        HomeSectionItem[]
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+
+  @@index([position])
+  @@map("home_sections")
+}
+
+model HomeSectionItem {
+  id           Int             @id @default(autoincrement())
+  sectionId    Int             @map("section_id")
+  section      HomeSection     @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  position     Int             @default(0)
+  isActive     Boolean         @default(true) @map("is_active")
+  eyebrow      String?
+  title        String?
+  body         String?
+  linkLabel    String?         @map("link_label")
+  linkUrl      String?         @map("link_url")
+  categoryId   Int?            @map("category_id")
+  category     Category?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  collectionId Int?            @map("collection_id")
+  collection   Collection?     @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  images       HomeItemImage[]
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  @@index([sectionId, position])
+  @@map("home_section_items")
+}
+
+// position 0 is the section's only image.
+model HomeSectionImage {
+  sectionId Int         @map("section_id")
+  section   HomeSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  imageId   Int         @map("image_id")
+  image     Image       @relation(fields: [imageId], references: [id], onDelete: Cascade)
+  position  Int         @default(0)
+
+  @@id([sectionId, imageId])
+  @@unique([sectionId, position])
+  @@index([imageId])
+  @@map("home_section_images")
+}
+
+// position 0 is the primary image, 1 the secondary one (a hero slide shows both side by side).
+model HomeItemImage {
+  itemId   Int             @map("item_id")
+  item     HomeSectionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  imageId  Int             @map("image_id")
+  image    Image           @relation(fields: [imageId], references: [id], onDelete: Cascade)
+  position Int             @default(0)
+
+  @@id([itemId, imageId])
+  @@unique([itemId, position])
+  @@index([imageId])
+  @@map("home_item_images")
+}
+
+// Rotating messages in the bar above the header.
+model Announcement {
+  id        Int      @id @default(autoincrement())
+  text      String
+  linkUrl   String?  @map("link_url")
+  position  Int      @default(0)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([position])
+  @@map("announcements")
+}

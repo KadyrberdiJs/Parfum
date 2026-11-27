@@ -20,6 +20,7 @@
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "lint:fix": "eslint \"{src,test}/**/*.ts\" --fix",
     "prisma:generate": "prisma generate",
+    "seed": "nest build && node dist/prisma/seed.js",
     "typecheck": "tsc --noEmit --incremental false"
   },
   "dependencies": {

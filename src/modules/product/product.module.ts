@@ -10,5 +10,6 @@ import { ProductImageService } from './product-image.service';
   imports: [PrismaModule, ImageModule],
   providers: [ProductService, ProductStockService, ProductImageService],
   controllers: [ProductController],
+  exports: [ProductService],
 })
 export class ProductModule {}

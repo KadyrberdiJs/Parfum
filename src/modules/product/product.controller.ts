@@ -22,6 +22,7 @@ import { ReorderImagesDto } from './dto/reorder-images.dto';
 import { ProductService } from './product.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { ProductQueryDto } from './dto/product-query.dto';
 import {
   type AuthUser,
   CurrentUser,
@@ -111,8 +112,13 @@ export class ProductController {
   }
   @Get()
   @Public()
-  findAll(@Query() query: PaginationDto) {
+  findAll(@Query() query: ProductQueryDto) {
     return this.productService.findAll(query);
+  }
+  @Get('slug/:slug')
+  @Public()
+  findBySlug(@Param('slug') slug: string) {
+    return this.productService.findBySlug(slug);
   }
   @Get('manage')
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)

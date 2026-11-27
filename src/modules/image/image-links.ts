@@ -15,3 +15,15 @@ export type ImageLink = {
 export function withImageList<T extends { images: ImageLink[] }>(owner: T) {
   return { ...owner, images: owner.images.map((link) => link.image) };
 }
+
+// For owners with fixed image slots (position 0 = primary, 1 = secondary).
+export const slotImages = {
+  orderBy: { position: 'asc' },
+  select: { position: true, image: { select: publicImageFields } },
+} as const;
+
+export type SlotImageLink = ImageLink & { position: number };
+
+export function imageAt(links: SlotImageLink[], position: number) {
+  return links.find((link) => link.position === position)?.image ?? null;
+}

@@ -19,6 +19,7 @@ export const variantInclude = {
     select: {
       id: true,
       name: true,
+      slug: true,
       brand: true,
       images: {
         orderBy: { position: 'asc' },

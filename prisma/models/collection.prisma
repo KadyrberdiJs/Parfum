@@ -1,0 +1,28 @@
+// A curated group of products that cuts across categories, e.g. "Perfumes for Winter".
+// A product has one category but can sit in any number of collections.
+model Collection {
+  id           Int                 @id @default(autoincrement())
+  name         String
+  slug         String              @unique
+  description  String?
+  isActive     Boolean             @default(true) @map("is_active")
+  products     ProductCollection[]
+  homeSections HomeSection[]
+  homeItems    HomeSectionItem[]
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+
+  @@map("collections")
+}
+
+model ProductCollection {
+  collectionId Int        @map("collection_id")
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  productId    Int        @map("product_id")
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  position     Int        @default(0)
+
+  @@id([collectionId, productId])
+  @@index([productId])
+  @@map("product_collections")
+}
