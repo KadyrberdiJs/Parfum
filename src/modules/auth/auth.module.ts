@@ -25,5 +25,6 @@ import { RefreshStrategy } from './strategies/refresh-strategies';
   ],
   providers: [AuthService, JwtStrategy, RefreshStrategy, LoginThrottleGuard],
   controllers: [AuthController],
+  exports: [JwtModule],
 })
 export class AuthModule {}
