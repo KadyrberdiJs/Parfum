@@ -23,7 +23,21 @@ export function validateEnvironment(env: Record<string, unknown>) {
     if (!['http:', 'https:'].includes(storefrontUrl.protocol))
       throw new Error('STOREFRONT_URL must be an http or https URL');
   }
+  validateTelegramSettings(env);
   return env;
+}
+
+function validateTelegramSettings(env: Record<string, unknown>) {
+  const hasBotToken = isFilled(env.TELEGRAM_BOT_TOKEN);
+  const hasChatId = isFilled(env.TELEGRAM_CHAT_ID);
+  if (hasBotToken === hasChatId) return;
+  throw new Error(
+    'Set both TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, or neither, to send order notifications',
+  );
+}
+
+function isFilled(value: unknown) {
+  return typeof value === 'string' && value.trim() !== '';
 }
 
 export function buildRedisConnection(rawUrl?: string) {

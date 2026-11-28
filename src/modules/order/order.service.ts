@@ -20,6 +20,7 @@ import {
   LoadedCart,
 } from '../cart/cart.types';
 import { stockConflicts } from '../cart/cart-stock';
+import { OrderNotificationService } from '../notification/order-notification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderQueryDto } from './dto/order-query.dto';
@@ -40,14 +41,17 @@ type GiftChoice = {
 
 @Injectable()
 export class OrderService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly orderNotifications: OrderNotificationService,
+  ) {}
 
-  placeOrder(
+  async placeOrder(
     owner: CartOwner,
     dto: CreateOrderDto,
     existingGuestOrderToken?: string,
   ) {
-    return this.transaction(async (transaction) => {
+    const placed = await this.transaction(async (transaction) => {
       const cart = await this.requireNonEmptyCart(transaction, owner);
       this.ensureCartAvailable(cart);
       const gift = await this.findGiftPackage(transaction, dto.giftPackageId);
@@ -74,6 +78,10 @@ export class OrderService {
         guestOrderToken,
       };
     });
+    this.orderNotifications.notifyPlaced(
+      placed.orders.map((order) => order.id),
+    );
+    return placed;
   }
 
   async findMyOrders(
@@ -152,8 +160,8 @@ export class OrderService {
     });
   }
 
-  cancelMyOrder(id: number, owner: OrderOwner) {
-    return this.transaction(async (transaction) => {
+  async cancelMyOrder(id: number, owner: OrderOwner) {
+    const cancelledOrder = await this.transaction(async (transaction) => {
       const order = await this.findCustomerOrder(transaction, id, owner);
       if (order.status !== OrderStatus.PENDING) {
         throw new BadRequestException('Only pending orders can be cancelled');
@@ -166,6 +174,8 @@ export class OrderService {
       });
       return presentOrder(updated);
     });
+    this.orderNotifications.notifyCancelled(cancelledOrder.id);
+    return cancelledOrder;
   }
 
   async claimGuestOrders(userId: number, guestToken?: string) {
@@ -185,23 +195,29 @@ export class OrderService {
     return { claimed: result.count };
   }
 
-  updateStatus(id: number, status: OrderStatus, user: AuthUser) {
-    return this.transaction(async (transaction) => {
-      const order = await this.findManagedOrder(transaction, id, user);
-      this.ensureValidTransition(order.status, status);
-      if (
-        status === OrderStatus.CANCELLED &&
-        order.status !== OrderStatus.CANCELLED
-      ) {
-        await returnOrderStock(transaction, order, user.id);
-      }
-      const updated = await transaction.order.update({
-        where: { id: order.id },
-        data: { status },
-        include: orderInclude,
-      });
-      return presentOrder(updated);
-    });
+  async updateStatus(id: number, status: OrderStatus, user: AuthUser) {
+    const { updatedOrder, isNewlyCancelled } = await this.transaction(
+      async (transaction) => {
+        const order = await this.findManagedOrder(transaction, id, user);
+        this.ensureValidTransition(order.status, status);
+        const isNewlyCancelled =
+          status === OrderStatus.CANCELLED &&
+          order.status !== OrderStatus.CANCELLED;
+        if (isNewlyCancelled) {
+          await returnOrderStock(transaction, order, user.id);
+        }
+        const updated = await transaction.order.update({
+          where: { id: order.id },
+          data: { status },
+          include: orderInclude,
+        });
+        return { updatedOrder: presentOrder(updated), isNewlyCancelled };
+      },
+    );
+    if (isNewlyCancelled) {
+      this.orderNotifications.notifyCancelled(updatedOrder.id);
+    }
+    return updatedOrder;
   }
 
   updateDeliveryFee(id: number, deliveryFee: number, user: AuthUser) {

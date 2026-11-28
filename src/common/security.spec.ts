@@ -164,6 +164,19 @@ describe('Request validation', () => {
         REDIS_URL: 'redis://localhost:6379/2',
       }),
     ).not.toThrow();
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        TELEGRAM_BOT_TOKEN: '123:abc',
+      }),
+    ).toThrow('TELEGRAM_CHAT_ID');
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        TELEGRAM_BOT_TOKEN: '123:abc',
+        TELEGRAM_CHAT_ID: '42',
+      }),
+    ).not.toThrow();
     expect(
       buildRedisConnection('rediss://user:pass@redis.local:6380/2'),
     ).toEqual({

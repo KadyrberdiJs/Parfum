@@ -14,6 +14,7 @@ import {
 } from '../../../generated/prisma/client';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { LoadedCart, LoadedVariant } from '../cart/cart.types';
+import { OrderNotificationService } from '../notification/order-notification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderQueryDto } from './dto/order-query.dto';
@@ -95,6 +96,10 @@ describe('OrderService checkout, guest cookies, edits, delivery fees, and cancel
     },
     $transaction: jest.fn(),
   };
+  const orderNotifications = {
+    notifyPlaced: jest.fn(),
+    notifyCancelled: jest.fn(),
+  };
   let service: OrderService;
 
   beforeEach(() => {
@@ -125,7 +130,10 @@ describe('OrderService checkout, guest cookies, edits, delivery fees, and cancel
           ),
         }),
     );
-    service = new OrderService(db as unknown as PrismaService);
+    service = new OrderService(
+      db as unknown as PrismaService,
+      orderNotifications as unknown as OrderNotificationService,
+    );
   });
 
   it('splits multi-shop carts into separate shop orders with full item snapshots and 20 TMT delivery fee', async () => {
@@ -153,6 +161,7 @@ describe('OrderService checkout, guest cookies, edits, delivery fees, and cancel
 
     expect(guestOrderToken).toBeUndefined();
     expect(orders).toHaveLength(2);
+    expect(orderNotifications.notifyPlaced).toHaveBeenCalledWith([77, 77]);
     expect(orders[0]).toMatchObject({
       shopId: 10,
       shopName: 'Shop 10',
@@ -442,6 +451,7 @@ describe('OrderService checkout, guest cookies, edits, delivery fees, and cancel
       service.cancelMyOrder(77, { guestToken }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(db.product.updateMany).not.toHaveBeenCalled();
+    expect(orderNotifications.notifyCancelled).not.toHaveBeenCalled();
   });
 
   it('lets a guest cancel a PENDING order and restores stock with null actorId', async () => {
@@ -480,6 +490,7 @@ describe('OrderService checkout, guest cookies, edits, delivery fees, and cancel
 
     const cancelled = await service.cancelMyOrder(77, { guestToken });
     expect(cancelled.status).toBe('CANCELLED');
+    expect(orderNotifications.notifyCancelled).toHaveBeenCalledWith(77);
     expect(db.product.updateMany).toHaveBeenCalledWith({
       where: { id: 100, stockMl: { lte: 2147483647 - 40 } },
       data: { stockMl: { increment: 40 } },
@@ -534,6 +545,7 @@ describe('OrderService checkout, guest cookies, edits, delivery fees, and cancel
       ),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(db.product.updateMany).not.toHaveBeenCalled();
+    expect(orderNotifications.notifyPlaced).not.toHaveBeenCalled();
   });
 
   it('allows shop owner to adjust delivery fee (20+ TMT) and recalculates total', async () => {
@@ -622,6 +634,7 @@ describe('OrderService checkout, guest cookies, edits, delivery fees, and cancel
       seller,
     );
     expect(cancelled.status).toBe('CANCELLED');
+    expect(orderNotifications.notifyCancelled).toHaveBeenCalledWith(77);
     expect(db.product.updateMany).toHaveBeenCalledWith({
       where: { id: 100, stockMl: { lte: 2147483647 - 50 } },
       data: { stockMl: { increment: 50 } },
@@ -648,6 +661,23 @@ describe('OrderService checkout, guest cookies, edits, delivery fees, and cancel
       service.updateStatus(77, OrderStatus.CONFIRMED, seller),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(db.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not notify again when an already cancelled order is set to CANCELLED', async () => {
+    const cancelledOrder = {
+      id: 77,
+      status: OrderStatus.CANCELLED,
+      itemsTotal: new Prisma.Decimal('30.00'),
+      deliveryFee: new Prisma.Decimal('0'),
+      total: new Prisma.Decimal('30.00'),
+      items: [],
+    };
+    db.order.findFirst.mockResolvedValue(cancelledOrder);
+    db.order.update.mockResolvedValue(cancelledOrder);
+
+    await service.updateStatus(77, OrderStatus.CANCELLED, seller);
+
+    expect(orderNotifications.notifyCancelled).not.toHaveBeenCalled();
   });
 
   it('validates CreateOrderDto, UpdateOrderDto, and UpdateDeliveryFeeDto via ValidationPipe', async () => {

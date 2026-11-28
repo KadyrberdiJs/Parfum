@@ -57,13 +57,14 @@ export class OrderGateway implements OnGatewayInit, OnGatewayConnection {
   ) {}
 
   afterInit(server: Server) {
-    server.use(async (socket: AuthenticatedSocket, next) => {
-      try {
-        socket.data.user = await this.authenticateSocket(socket);
-        next();
-      } catch {
-        next(new Error('Unauthorized'));
-      }
+    server.use((socket: AuthenticatedSocket, next) => {
+      void this.authenticateSocket(socket).then(
+        (user) => {
+          socket.data.user = user;
+          next();
+        },
+        () => next(new Error('Unauthorized')),
+      );
     });
   }
 
@@ -165,7 +166,7 @@ export class OrderGateway implements OnGatewayInit, OnGatewayConnection {
   }
 
   private extractToken(socket: AuthenticatedSocket): string | null {
-    const authToken = socket.handshake.auth?.token;
+    const authToken: unknown = socket.handshake.auth?.token;
     if (typeof authToken === 'string' && authToken.trim()) {
       return authToken.replace(/^Bearer\s+/i, '').trim();
     }

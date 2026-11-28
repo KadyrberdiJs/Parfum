@@ -7,6 +7,7 @@ import type { App } from 'supertest/types';
 import { createHash } from 'crypto';
 import { AppModule } from '../src/app.module';
 import { IMAGE_OPTIMIZATION_QUEUE } from '../src/modules/image/image.service';
+import { ORDER_NOTIFICATION_QUEUE } from '../src/modules/notification/order-notification.service';
 import { PrismaService } from '../src/modules/prisma/prisma.service';
 import { setupApp } from '../src/setup-app';
 
@@ -41,6 +42,8 @@ describe('HTTP security contracts', () => {
       .overrideProvider(BullRegistrar)
       .useValue({ onModuleInit: jest.fn() })
       .overrideProvider(getQueueToken(IMAGE_OPTIMIZATION_QUEUE))
+      .useValue({ addBulk: jest.fn(), close: jest.fn() })
+      .overrideProvider(getQueueToken(ORDER_NOTIFICATION_QUEUE))
       .useValue({ addBulk: jest.fn(), close: jest.fn() })
       .compile();
     app = module.createNestApplication();
