@@ -17,6 +17,7 @@ model Order {
   shopName          String          @map("shop_name")
   userId            Int?            @map("user_id")
   user              User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  guestTokenHash    String?         @map("guest_token_hash")
   fullName          String          @map("full_name")
   phone             String
   address           String?
@@ -41,6 +42,7 @@ model Order {
 
   @@index([shopId, id])
   @@index([userId, id])
+  @@index([guestTokenHash, id])
   @@map("orders")
 }
 

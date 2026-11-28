@@ -20,8 +20,10 @@ export function giftFeeOf(order: Pick<LoadedOrder, 'giftFee'>) {
 
 // Formats decimal currency fields to 2-decimal strings for API responses.
 export function presentOrder(order: LoadedOrder) {
+  const { guestTokenHash, ...publicOrder } = order;
+  void guestTokenHash;
   return {
-    ...order,
+    ...publicOrder,
     itemsTotal: order.itemsTotal.toFixed(2),
     deliveryFee: order.deliveryFee.toFixed(2),
     giftFee: giftFeeOf(order).toFixed(2),

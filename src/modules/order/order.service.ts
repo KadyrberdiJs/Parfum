@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import {
   FulfillmentType,
   OrderStatus,
@@ -24,10 +24,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderQueryDto } from './dto/order-query.dto';
 import { MIN_DELIVERY_FEE_TMT } from './dto/update-delivery-fee.dto';
+import { UpdateOrderDto } from './dto/update-order.dto';
 import { giftFeeOf, groupItemsByShop, presentOrder } from './helper';
 import { buildItemSnapshot } from './order-snapshot';
 import { deductCartStock, returnOrderStock } from './order-stock';
-import { LoadedOrder, orderInclude } from './order.types';
+import { LoadedOrder, orderInclude, OrderOwner } from './order.types';
 
 type GiftChoice = {
   id: number;
@@ -41,32 +42,48 @@ type GiftChoice = {
 export class OrderService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // Places orders from the active cart, deducts stock, and clears the cart.
-  placeOrder(owner: CartOwner, dto: CreateOrderDto) {
+  placeOrder(
+    owner: CartOwner,
+    dto: CreateOrderDto,
+    existingGuestOrderToken?: string,
+  ) {
     return this.transaction(async (transaction) => {
       const cart = await this.requireNonEmptyCart(transaction, owner);
       this.ensureCartAvailable(cart);
       const gift = await this.findGiftPackage(transaction, dto.giftPackageId);
       await deductCartStock(transaction, cart, owner.userId);
+
+      const guestOrderToken = owner.userId
+        ? undefined
+        : this.resolveGuestOrderToken(existingGuestOrderToken);
+      const guestTokenHash = guestOrderToken
+        ? this.hashToken(guestOrderToken)
+        : null;
+
       const orders = await this.createShopOrders(
         transaction,
         cart,
         owner.userId,
+        guestTokenHash,
         dto,
         gift,
       );
       await transaction.cartItem.deleteMany({ where: { cartId: cart.id } });
-      return orders.map((order) => presentOrder(order));
+      return {
+        orders: orders.map((order) => presentOrder(order)),
+        guestOrderToken,
+      };
     });
   }
 
-  // Returns all orders belonging to the authenticated customer.
   async findMyOrders(
-    user: AuthUser,
+    owner: OrderOwner,
     query: PaginationDto = new PaginationDto(),
   ) {
+    const where = this.customerOrderWhere(owner);
+    if (!where) return [];
     const orders = await this.prisma.order.findMany({
-      where: { userId: user.id },
+      where,
       include: orderInclude,
       skip: query.skip,
       take: query.limit,
@@ -75,7 +92,6 @@ export class OrderService {
     return orders.map((order) => presentOrder(order));
   }
 
-  // Returns orders belonging to the seller's shops for store management.
   async findManaged(
     user: AuthUser,
     query: OrderQueryDto = new OrderQueryDto(),
@@ -95,17 +111,80 @@ export class OrderService {
     return orders.map((order) => presentOrder(order));
   }
 
-  // Returns a single order if the user owns it or manages its shop.
-  async findOne(id: number, user: AuthUser) {
+  async findOne(id: number, owner: OrderOwner) {
+    const access = owner.user
+      ? this.accessibleOrderWhere(owner.user)
+      : this.customerOrderWhere(owner);
+    if (!access) throw new NotFoundException(`Order with id:${id} not found!`);
     const order = await this.prisma.order.findFirst({
-      where: { id, AND: [this.accessibleOrderWhere(user)] },
+      where: { id, AND: [access] },
       include: orderInclude,
     });
     if (!order) throw new NotFoundException(`Order with id:${id} not found!`);
     return presentOrder(order);
   }
 
-  // Updates order status and restores perfume stock when cancelled.
+  updateMyOrder(id: number, owner: OrderOwner, dto: UpdateOrderDto) {
+    return this.transaction(async (transaction) => {
+      const order = await this.findCustomerOrder(transaction, id, owner);
+      if (order.status !== OrderStatus.PENDING) {
+        throw new BadRequestException('Only pending orders can be modified');
+      }
+
+      const fulfillment = this.resolveFulfillmentUpdate(order, dto);
+      const gift = await this.resolveGiftUpdate(transaction, order, dto);
+      const total = order.itemsTotal
+        .plus(gift.giftFee)
+        .plus(fulfillment.deliveryFee);
+
+      const updated = await transaction.order.update({
+        where: { id: order.id },
+        data: {
+          fulfillmentType: fulfillment.fulfillmentType,
+          address: fulfillment.address,
+          deliveryFee: fulfillment.deliveryFee,
+          ...gift.data,
+          total,
+        },
+        include: orderInclude,
+      });
+      return presentOrder(updated);
+    });
+  }
+
+  cancelMyOrder(id: number, owner: OrderOwner) {
+    return this.transaction(async (transaction) => {
+      const order = await this.findCustomerOrder(transaction, id, owner);
+      if (order.status !== OrderStatus.PENDING) {
+        throw new BadRequestException('Only pending orders can be cancelled');
+      }
+      await returnOrderStock(transaction, order, owner.user?.id ?? null);
+      const updated = await transaction.order.update({
+        where: { id: order.id },
+        data: { status: OrderStatus.CANCELLED },
+        include: orderInclude,
+      });
+      return presentOrder(updated);
+    });
+  }
+
+  async claimGuestOrders(userId: number, guestToken?: string) {
+    if (!guestToken || !isValidGuestToken(guestToken)) {
+      return { claimed: 0 };
+    }
+    const result = await this.prisma.order.updateMany({
+      where: {
+        userId: null,
+        guestTokenHash: this.hashToken(guestToken),
+      },
+      data: {
+        userId,
+        guestTokenHash: null,
+      },
+    });
+    return { claimed: result.count };
+  }
+
   updateStatus(id: number, status: OrderStatus, user: AuthUser) {
     return this.transaction(async (transaction) => {
       const order = await this.findManagedOrder(transaction, id, user);
@@ -125,7 +204,6 @@ export class OrderService {
     });
   }
 
-  // Updates delivery fee for an active delivery order and recalculates total.
   updateDeliveryFee(id: number, deliveryFee: number, user: AuthUser) {
     return this.transaction(async (transaction) => {
       const order = await this.findManagedOrder(transaction, id, user);
@@ -155,7 +233,110 @@ export class OrderService {
     });
   }
 
-  // Loads the user or guest cart, throwing 400 if missing or empty.
+  private resolveGuestOrderToken(existing?: string) {
+    if (existing && isValidGuestToken(existing)) return existing;
+    return randomBytes(32).toString('hex');
+  }
+
+  private customerOrderWhere(owner: OrderOwner): Prisma.OrderWhereInput | null {
+    if (owner.user) return { userId: owner.user.id };
+    if (!owner.guestToken || !isValidGuestToken(owner.guestToken)) return null;
+    return { userId: null, guestTokenHash: this.hashToken(owner.guestToken) };
+  }
+
+  private async findCustomerOrder(
+    transaction: Prisma.TransactionClient,
+    id: number,
+    owner: OrderOwner,
+  ): Promise<LoadedOrder> {
+    const where = this.customerOrderWhere(owner);
+    if (!where) throw new NotFoundException(`Order with id:${id} not found!`);
+    const order = await transaction.order.findFirst({
+      where: { id, AND: [where] },
+      include: orderInclude,
+    });
+    if (!order) throw new NotFoundException(`Order with id:${id} not found!`);
+    return order;
+  }
+
+  private resolveFulfillmentUpdate(order: LoadedOrder, dto: UpdateOrderDto) {
+    const fulfillmentType = dto.fulfillmentType ?? order.fulfillmentType;
+    if (fulfillmentType === FulfillmentType.PICKUP) {
+      return {
+        fulfillmentType,
+        address: dto.address !== undefined ? dto.address : null,
+        deliveryFee: new Prisma.Decimal(0),
+      };
+    }
+
+    const address = dto.address !== undefined ? dto.address : order.address;
+    if (!address) {
+      throw new BadRequestException('Delivery address is required');
+    }
+    const deliveryFee =
+      order.fulfillmentType === FulfillmentType.DELIVERY
+        ? order.deliveryFee
+        : new Prisma.Decimal(MIN_DELIVERY_FEE_TMT);
+
+    return { fulfillmentType, address, deliveryFee };
+  }
+
+  private async resolveGiftUpdate(
+    transaction: Prisma.TransactionClient,
+    order: LoadedOrder,
+    dto: UpdateOrderDto,
+  ) {
+    if (dto.giftPackageId === null) {
+      const zeroFee = new Prisma.Decimal(0);
+      return {
+        giftFee: zeroFee,
+        data: {
+          giftPackageId: null,
+          giftPackageName: null,
+          giftPackageNameTk: null,
+          giftPackageNameRu: null,
+          giftFee: zeroFee,
+          giftRecipient: null,
+          giftMessage: null,
+        },
+      };
+    }
+
+    if (dto.giftPackageId !== undefined) {
+      const gift = await this.findGiftPackage(transaction, dto.giftPackageId);
+      const nextGift = gift!;
+      return {
+        giftFee: nextGift.price,
+        data: {
+          giftPackageId: nextGift.id,
+          giftPackageName: nextGift.name,
+          giftPackageNameTk: nextGift.nameTk,
+          giftPackageNameRu: nextGift.nameRu,
+          giftFee: nextGift.price,
+          giftRecipient:
+            dto.giftRecipient !== undefined
+              ? dto.giftRecipient || null
+              : order.giftRecipient,
+          giftMessage:
+            dto.giftMessage !== undefined
+              ? dto.giftMessage || null
+              : order.giftMessage,
+        },
+      };
+    }
+
+    const data: Prisma.OrderUncheckedUpdateInput = {};
+    if (order.giftPackageId !== null) {
+      if (dto.giftRecipient !== undefined) {
+        data.giftRecipient = dto.giftRecipient || null;
+      }
+      if (dto.giftMessage !== undefined) {
+        data.giftMessage = dto.giftMessage || null;
+      }
+    }
+    return { giftFee: giftFeeOf(order), data };
+  }
+
   private async requireNonEmptyCart(
     transaction: Prisma.TransactionClient,
     owner: CartOwner,
@@ -167,7 +348,6 @@ export class OrderService {
     return cart;
   }
 
-  // Finds a customer or guest cart from the database by identity.
   private findCart(
     transaction: Prisma.TransactionClient,
     owner: CartOwner,
@@ -191,7 +371,6 @@ export class OrderService {
     });
   }
 
-  // Validates that all cart items are active and have sufficient millilitres in stock.
   private ensureCartAvailable(cart: LoadedCart) {
     const selection = cart.items.map(({ variantId, quantity }) => ({
       variantId,
@@ -209,7 +388,6 @@ export class OrderService {
     }
   }
 
-  // Loads the chosen gift wrapping; an unknown or retired package is rejected before any stock moves.
   private async findGiftPackage(
     transaction: Prisma.TransactionClient,
     giftPackageId: number | undefined,
@@ -226,11 +404,11 @@ export class OrderService {
     return giftPackage;
   }
 
-  // Generates an Order record for each shop represented in the cart.
   private async createShopOrders(
     transaction: Prisma.TransactionClient,
     cart: LoadedCart,
     userId: number | undefined,
+    guestTokenHash: string | null,
     dto: CreateOrderDto,
     gift: GiftChoice | null,
   ): Promise<LoadedOrder[]> {
@@ -270,6 +448,7 @@ export class OrderService {
           shopId,
           shopName,
           userId: userId ?? null,
+          guestTokenHash,
           fullName: dto.fullName,
           phone: dto.phone,
           address,
@@ -288,7 +467,6 @@ export class OrderService {
     return createdOrders;
   }
 
-  // Loads an order for management, throwing 404 if the seller does not own its shop.
   private async findManagedOrder(
     transaction: Prisma.TransactionClient,
     id: number,
@@ -302,7 +480,6 @@ export class OrderService {
     return order;
   }
 
-  // Builds Prisma access filter ensuring users can only read their own or managed orders.
   private accessibleOrderWhere(user: AuthUser): Prisma.OrderWhereInput {
     if (user.role === 'SUPER_ADMIN') return {};
     if (user.role === 'ADMIN') {
@@ -311,7 +488,6 @@ export class OrderService {
     return { userId: user.id };
   }
 
-  // Validates status transition rules (finished orders cannot transition backwards).
   private ensureValidTransition(current: OrderStatus, next: OrderStatus) {
     if (current === next) return;
     if (
@@ -329,12 +505,10 @@ export class OrderService {
     }
   }
 
-  // SHA-256 hash helper for guest tokens.
   private hashToken(token: string) {
     return createHash('sha256').update(token).digest('hex');
   }
 
-  // Executes an operation within a Serializable transaction with retry on conflict.
   private async transaction<T>(
     operation: (transaction: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {

@@ -30,6 +30,7 @@ import {
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { PaginationDto } from '../../common/pagination.dto';
+import { ManageProductsQueryDto } from './dto/manage-products-query.dto';
 import { UserRole } from '../../../generated/prisma/enums';
 import 'multer';
 
@@ -122,7 +123,10 @@ export class ProductController {
   }
   @Get('manage')
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
-  findManaged(@CurrentUser() user: AuthUser, @Query() query: PaginationDto) {
+  findManaged(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ManageProductsQueryDto,
+  ) {
     return this.productService.findManaged(user, query);
   }
   @Get('manage/:id')

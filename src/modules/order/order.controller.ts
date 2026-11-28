@@ -2,14 +2,17 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Patch,
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { UserRole } from '../../../generated/prisma/enums';
 import {
   CurrentUser,
@@ -25,47 +28,109 @@ import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderQueryDto } from './dto/order-query.dto';
 import { UpdateDeliveryFeeDto } from './dto/update-delivery-fee.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
+import { UpdateOrderDto } from './dto/update-order.dto';
+import { OrderSession } from './order-session';
 import { OrderService } from './order.service';
 
 @Controller('orders')
 export class OrderController {
   constructor(
     private readonly orders: OrderService,
-    private readonly session: CartSession,
+    private readonly cartSession: CartSession,
+    private readonly orderSession: OrderSession,
   ) {}
 
-  // Creates orders from the active cart (guest or logged-in) and deducts perfume stock.
   @Post()
   @OptionalAuth()
   @UseGuards(CartRequestGuard)
-  placeOrder(@Req() request: CartRequest, @Body() dto: CreateOrderDto) {
-    const owner = this.session.getCartOwner(request);
-    return this.orders.placeOrder(owner, dto);
+  async placeOrder(
+    @Req() request: CartRequest,
+    @Res({ passthrough: true }) response: Response,
+    @Body() dto: CreateOrderDto,
+  ) {
+    const cartOwner = this.cartSession.getCartOwner(request);
+    const guestOrderToken = this.orderSession.readGuestToken(request);
+    const result = await this.orders.placeOrder(
+      cartOwner,
+      dto,
+      guestOrderToken,
+    );
+    if (result.guestOrderToken) {
+      this.orderSession.saveGuestToken(response, result.guestOrderToken);
+    }
+    return result.orders;
   }
 
-  // Lists all orders placed by the current logged-in customer.
   @Get('my')
-  findMyOrders(@CurrentUser() user: AuthUser, @Query() query: PaginationDto) {
-    return this.orders.findMyOrders(user, query);
+  @OptionalAuth()
+  @UseGuards(CartRequestGuard)
+  findMyOrders(@Req() request: CartRequest, @Query() query: PaginationDto) {
+    const owner = this.orderSession.getOrderOwner(request);
+    return this.orders.findMyOrders(owner, query);
   }
 
-  // Lists all orders across shops owned by the seller or super admin.
+  @Post('claim')
+  @HttpCode(200)
+  @UseGuards(CartRequestGuard)
+  async claimGuestOrders(
+    @CurrentUser() user: AuthUser,
+    @Req() request: CartRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const guestToken = this.orderSession.readGuestToken(request);
+    const result = await this.orders.claimGuestOrders(user.id, guestToken);
+    this.orderSession.clearGuestToken(response);
+    return result;
+  }
+
   @Get('manage')
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   findManaged(@CurrentUser() user: AuthUser, @Query() query: OrderQueryDto) {
     return this.orders.findManaged(user, query);
   }
 
-  // Retrieves order details by ID for the customer, seller, or super admin.
   @Get(':id')
-  findOne(
-    @Param('id', ParseIntPipe) id: number,
-    @CurrentUser() user: AuthUser,
-  ) {
-    return this.orders.findOne(id, user);
+  @OptionalAuth()
+  @UseGuards(CartRequestGuard)
+  findOne(@Param('id', ParseIntPipe) id: number, @Req() request: CartRequest) {
+    const owner = this.orderSession.getOrderOwner(request);
+    return this.orders.findOne(id, owner);
   }
 
-  // Updates order status (CONFIRMED, COMPLETED, CANCELLED) and returns stock if cancelled.
+  @Patch(':id')
+  @OptionalAuth()
+  @UseGuards(CartRequestGuard)
+  async updateMyOrder(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() request: CartRequest,
+    @Res({ passthrough: true }) response: Response,
+    @Body() dto: UpdateOrderDto,
+  ) {
+    const owner = this.orderSession.getOrderOwner(request);
+    const updated = await this.orders.updateMyOrder(id, owner, dto);
+    if (owner.guestToken) {
+      this.orderSession.saveGuestToken(response, owner.guestToken);
+    }
+    return updated;
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @OptionalAuth()
+  @UseGuards(CartRequestGuard)
+  async cancelMyOrder(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() request: CartRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const owner = this.orderSession.getOrderOwner(request);
+    const cancelled = await this.orders.cancelMyOrder(id, owner);
+    if (owner.guestToken) {
+      this.orderSession.saveGuestToken(response, owner.guestToken);
+    }
+    return cancelled;
+  }
+
   @Patch(':id/status')
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   updateStatus(
@@ -76,7 +141,6 @@ export class OrderController {
     return this.orders.updateStatus(id, dto.status, user);
   }
 
-  // Adjusts the delivery fee (minimum 20 TMT) on active delivery orders.
   @Patch(':id/delivery-fee')
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   updateDeliveryFee(

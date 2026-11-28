@@ -7,7 +7,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto, VariantChangesDto } from './dto/update-product.dto';
-import { PaginationDto } from '../../common/pagination.dto';
+import { ManageProductsQueryDto } from './dto/manage-products-query.dto';
 import { Prisma } from '../../../generated/prisma/client';
 import { ownedProductWhere, ownedShopWhere } from '../../common/auth/ownership';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
@@ -20,6 +20,13 @@ import {
   publicProductInclude,
   publicProductWhere,
 } from './product-presenter';
+import {
+  buildProductSearchQuery,
+  normalizeSearchQuery,
+  ProductSearchFilter,
+  TRIGRAM_SIMILARITY_THRESHOLD,
+  usesFuzzySearch,
+} from './product-search';
 import { findFreeSlug, slugify } from './product-slug';
 
 @Injectable()
@@ -86,6 +93,10 @@ export class ProductService {
 
   // Storefront listing: filter by category, collection, search text or ids; sort by date, name or price.
   async findAll(query: ProductQueryDto = new ProductQueryDto()) {
+    const searchTerm = query.q ? normalizeSearchQuery(query.q) : '';
+    if (searchTerm) {
+      return this.findBySearch(query, searchTerm);
+    }
     const where = await this.buildPublicWhere(query);
     const sort = query.sort ?? 'newest';
     if (sort === 'price_asc' || sort === 'price_desc') {
@@ -132,34 +143,64 @@ export class ProductService {
     return products.map((product) => presentProduct(product));
   }
 
+  private async findBySearch(query: ProductQueryDto, searchTerm: string) {
+    const categoryIds = await this.resolveCategoryIds(query);
+    if (categoryIds && categoryIds.length === 0) return [];
+    const ids = await this.searchProductIds({
+      searchTerm,
+      categoryIds,
+      collectionSlug: query.collection,
+      ids: query.ids,
+      sort: query.sort,
+      skip: query.skip,
+      limit: query.limit,
+    });
+    return this.loadProductsInOrder(ids);
+  }
+
+  private async searchProductIds(filter: ProductSearchFilter) {
+    const searchQuery = buildProductSearchQuery(filter);
+    if (!usesFuzzySearch(filter.searchTerm)) {
+      const rows = await this.prisma.$queryRaw<{ id: number }[]>(searchQuery);
+      return rows.map((row) => row.id);
+    }
+    const threshold = String(TRIGRAM_SIMILARITY_THRESHOLD);
+    const rows = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT set_config('pg_trgm.word_similarity_threshold', ${threshold}, true),
+               set_config('pg_trgm.similarity_threshold', ${threshold}, true)
+      `;
+      return tx.$queryRaw<{ id: number }[]>(searchQuery);
+    });
+    return rows.map((row) => row.id);
+  }
+
   private async buildPublicWhere(
     query: ProductQueryDto,
   ): Promise<Prisma.ProductWhereInput> {
     const where: Prisma.ProductWhereInput = { ...publicProductWhere };
-    if (query.categoryId || query.category) {
-      const roots = await this.prisma.category.findMany({
-        where: query.categoryId
-          ? { id: query.categoryId }
-          : { slug: query.category },
-        select: { id: true },
-      });
-      where.categoryId = {
-        in: await this.withChildCategories(roots.map((root) => root.id)),
-      };
+    const categoryIds = await this.resolveCategoryIds(query);
+    if (categoryIds) {
+      where.categoryId = { in: categoryIds };
     }
     if (query.collection) {
       where.collections = {
         some: { collection: { slug: query.collection, isActive: true } },
       };
     }
-    if (query.q) {
-      where.OR = [
-        { name: { contains: query.q, mode: 'insensitive' } },
-        { brand: { contains: query.q, mode: 'insensitive' } },
-      ];
-    }
     if (query.ids?.length) where.id = { in: query.ids };
     return where;
+  }
+
+  private async resolveCategoryIds(query: ProductQueryDto) {
+    if (!query.categoryId && !query.category) return undefined;
+    const roots = await this.prisma.category.findMany({
+      where: query.categoryId
+        ? { id: query.categoryId }
+        : { slug: query.category },
+      select: { id: true },
+    });
+    return this.withChildCategories(roots.map((root) => root.id));
   }
 
   private async withChildCategories(ids: number[]) {
@@ -186,7 +227,11 @@ export class ProductService {
       skip: query.skip,
       take: query.limit,
     });
-    const ids = cheapest.map((row) => row.productId);
+    return this.loadProductsInOrder(cheapest.map((row) => row.productId));
+  }
+
+  private async loadProductsInOrder(ids: number[]) {
+    if (ids.length === 0) return [];
     const products = await this.prisma.product.findMany({
       where: { id: { in: ids } },
       include: publicProductInclude,
@@ -198,15 +243,33 @@ export class ProductService {
     });
   }
 
-  async findManaged(user: AuthUser, query: PaginationDto) {
+  async findManaged(user: AuthUser, query: ManageProductsQueryDto) {
     const products = await this.prisma.product.findMany({
       include: publicProductInclude,
-      where: ownedProductWhere(user),
-      skip: query.skip,
+      where: await this.buildManagedWhere(user, query),
       take: query.limit,
+      ...(query.cursor && { cursor: { id: query.cursor }, skip: 1 }),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     return products.map((product) => this.present(product));
+  }
+
+  private async buildManagedWhere(
+    user: AuthUser,
+    query: ManageProductsQueryDto,
+  ): Promise<Prisma.ProductWhereInput> {
+    const where: Prisma.ProductWhereInput = {
+      AND: [ownedProductWhere(user)],
+    };
+    if (query.categoryId) {
+      where.categoryId = {
+        in: await this.withChildCategories([query.categoryId]),
+      };
+    }
+    if (query.collectionId) {
+      where.collections = { some: { collectionId: query.collectionId } };
+    }
+    return where;
   }
 
   // One product for its manager, hidden or not.

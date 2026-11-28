@@ -4,6 +4,9 @@ import {
   NotFoundException,
   ValidationPipe,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { createHash } from 'crypto';
+import type { Request, Response } from 'express';
 import {
   FulfillmentType,
   OrderStatus,
@@ -15,10 +18,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderQueryDto } from './dto/order-query.dto';
 import { UpdateDeliveryFeeDto } from './dto/update-delivery-fee.dto';
+import { UpdateOrderDto } from './dto/update-order.dto';
+import { OrderSession } from './order-session';
 import { OrderService } from './order.service';
+import { GUEST_ORDER_LIFETIME_MS } from './order.types';
 
 const customer: AuthUser = { id: 5, username: 'buyer', role: 'CUSTOMER' };
 const seller: AuthUser = { id: 1, username: 'seller', role: 'ADMIN' };
+const guestToken = 'b'.repeat(64);
+const guestTokenHash = createHash('sha256').update(guestToken).digest('hex');
 
 function makeVariant(
   id: number,
@@ -52,12 +60,13 @@ function makeVariant(
 
 function makeCart(
   items: Array<{ variant: LoadedVariant; quantity: number }>,
+  userId: number | null = customer.id,
 ): LoadedCart {
   return {
     id: 1,
-    userId: customer.id,
-    guestTokenHash: null,
-    expiresAt: null,
+    userId,
+    guestTokenHash: userId ? null : guestTokenHash,
+    expiresAt: userId ? null : new Date(Date.now() + 60_000),
     createdAt: new Date(),
     updatedAt: new Date(),
     items: items.map((entry, index) => ({
@@ -70,7 +79,7 @@ function makeCart(
   };
 }
 
-describe('OrderService checkout, snapshots, delivery fees, and cancellations', () => {
+describe('OrderService checkout, guest cookies, edits, delivery fees, and cancellations', () => {
   const db = {
     cart: { findUnique: jest.fn() },
     cartItem: { deleteMany: jest.fn() },
@@ -82,6 +91,7 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
       findMany: jest.fn(),
       findFirst: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
     $transaction: jest.fn(),
   };
@@ -130,7 +140,7 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
       ]),
     );
 
-    const orders = await service.placeOrder(
+    const { orders, guestOrderToken } = await service.placeOrder(
       { userId: customer.id },
       {
         fullName: 'Kemal',
@@ -141,6 +151,7 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
       },
     );
 
+    expect(guestOrderToken).toBeUndefined();
     expect(orders).toHaveLength(2);
     expect(orders[0]).toMatchObject({
       shopId: 10,
@@ -202,13 +213,70 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
     });
   });
 
+  it('creates a guest order token, stores only its SHA-256 hash, and hides the hash from responses', async () => {
+    const v1 = makeVariant(11, 10, '25.00');
+    db.cart.findUnique.mockResolvedValue(
+      makeCart([{ variant: v1, quantity: 1 }], null),
+    );
+
+    const result = await service.placeOrder(
+      { guestToken },
+      {
+        fullName: 'Aylar',
+        phone: '+99361112233',
+        fulfillmentType: FulfillmentType.PICKUP,
+      },
+    );
+
+    expect(result.guestOrderToken).toMatch(/^[a-f0-9]{64}$/);
+    const expectedHash = createHash('sha256')
+      .update(result.guestOrderToken!)
+      .digest('hex');
+    const [createCall] = db.order.create.mock.calls as Array<
+      [{ data: { userId: number | null; guestTokenHash: string | null } }]
+    >;
+    expect(createCall[0].data).toMatchObject({
+      userId: null,
+      guestTokenHash: expectedHash,
+    });
+    expect('guestTokenHash' in result.orders[0]).toBe(false);
+    expect(JSON.stringify(result.orders[0])).not.toContain(
+      result.guestOrderToken!,
+    );
+  });
+
+  it('reuses an existing valid guest order token so repeat orders stay grouped', async () => {
+    const v1 = makeVariant(11, 10, '25.00');
+    db.cart.findUnique.mockResolvedValue(
+      makeCart([{ variant: v1, quantity: 1 }], null),
+    );
+
+    const result = await service.placeOrder(
+      { guestToken },
+      {
+        fullName: 'Aylar',
+        phone: '+99361112233',
+        fulfillmentType: FulfillmentType.PICKUP,
+      },
+      guestToken,
+    );
+
+    expect(result.guestOrderToken).toBe(guestToken);
+    const [createCall] = db.order.create.mock.calls as Array<
+      [{ data: { guestTokenHash: string | null } }]
+    >;
+    expect(createCall[0].data.guestTokenHash).toBe(guestTokenHash);
+  });
+
   it('sets deliveryFee to 0.00 on PICKUP orders', async () => {
     const v1 = makeVariant(11, 10, '25.00');
     db.cart.findUnique.mockResolvedValue(
       makeCart([{ variant: v1, quantity: 2 }]),
     );
 
-    const [order] = await service.placeOrder(
+    const {
+      orders: [order],
+    } = await service.placeOrder(
       { userId: customer.id },
       {
         fullName: 'Kemal',
@@ -223,6 +291,218 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
       itemsTotal: '50.00',
       deliveryFee: '0.00',
       total: '50.00',
+    });
+  });
+
+  it('returns guest orders by cookie token hash and returns empty list when no identity exists', async () => {
+    expect(await service.findMyOrders({})).toEqual([]);
+    expect(db.order.findMany).not.toHaveBeenCalled();
+
+    db.order.findMany.mockResolvedValue([]);
+    await service.findMyOrders({ guestToken });
+    expect(db.order.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: null, guestTokenHash },
+      }),
+    );
+  });
+
+  it('lets a guest change delivery type and gift package on a PENDING order and recalculates total', async () => {
+    const pendingOrder = {
+      id: 77,
+      shopId: 10,
+      userId: null,
+      guestTokenHash,
+      status: OrderStatus.PENDING,
+      fulfillmentType: FulfillmentType.DELIVERY,
+      address: 'Magtymguly 12',
+      itemsTotal: new Prisma.Decimal('60.00'),
+      deliveryFee: new Prisma.Decimal('20.00'),
+      giftPackageId: null,
+      giftPackageName: null,
+      giftPackageNameTk: null,
+      giftPackageNameRu: null,
+      giftFee: new Prisma.Decimal('0.00'),
+      giftRecipient: null,
+      giftMessage: null,
+      total: new Prisma.Decimal('80.00'),
+      items: [],
+    };
+    db.order.findFirst.mockResolvedValue(pendingOrder);
+    db.giftPackage.findFirst.mockResolvedValue({
+      id: 4,
+      name: 'Velvet Box',
+      nameTk: 'Mahmal guty',
+      nameRu: 'Бархатная коробка',
+      price: new Prisma.Decimal('50.00'),
+    });
+    db.order.update.mockImplementation(
+      ({ data }: { data: Record<string, unknown> }) =>
+        Promise.resolve({ ...pendingOrder, ...data }),
+    );
+
+    const updated = await service.updateMyOrder(
+      77,
+      { guestToken },
+      {
+        fulfillmentType: FulfillmentType.PICKUP,
+        giftPackageId: 4,
+        giftRecipient: 'Aylar',
+        giftMessage: 'Happy birthday',
+      },
+    );
+
+    expect(updated).toMatchObject({
+      fulfillmentType: 'PICKUP',
+      address: null,
+      deliveryFee: '0.00',
+      giftPackageId: 4,
+      giftPackageName: 'Velvet Box',
+      giftFee: '50.00',
+      giftRecipient: 'Aylar',
+      giftMessage: 'Happy birthday',
+      total: '110.00',
+    });
+  });
+
+  it('lets a customer remove gift wrapping and switch from PICKUP to DELIVERY with an address', async () => {
+    const pendingOrder = {
+      id: 77,
+      shopId: 10,
+      userId: customer.id,
+      guestTokenHash: null,
+      status: OrderStatus.PENDING,
+      fulfillmentType: FulfillmentType.PICKUP,
+      address: null,
+      itemsTotal: new Prisma.Decimal('60.00'),
+      deliveryFee: new Prisma.Decimal('0.00'),
+      giftPackageId: 4,
+      giftPackageName: 'Velvet Box',
+      giftPackageNameTk: 'Mahmal guty',
+      giftPackageNameRu: 'Бархатная коробка',
+      giftFee: new Prisma.Decimal('50.00'),
+      giftRecipient: 'Aylar',
+      giftMessage: 'Hi',
+      total: new Prisma.Decimal('110.00'),
+      items: [],
+    };
+    db.order.findFirst.mockResolvedValue(pendingOrder);
+    db.order.update.mockImplementation(
+      ({ data }: { data: Record<string, unknown> }) =>
+        Promise.resolve({ ...pendingOrder, ...data }),
+    );
+
+    await expect(
+      service.updateMyOrder(
+        77,
+        { user: customer },
+        { fulfillmentType: FulfillmentType.DELIVERY },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const updated = await service.updateMyOrder(
+      77,
+      { user: customer },
+      {
+        fulfillmentType: FulfillmentType.DELIVERY,
+        address: 'Bitarap Turkmenistan 5',
+        giftPackageId: null,
+      },
+    );
+
+    expect(updated).toMatchObject({
+      fulfillmentType: 'DELIVERY',
+      address: 'Bitarap Turkmenistan 5',
+      deliveryFee: '20.00',
+      giftPackageId: null,
+      giftPackageName: null,
+      giftFee: '0.00',
+      giftRecipient: null,
+      giftMessage: null,
+      total: '80.00',
+    });
+  });
+
+  it('blocks customer edits and cancellations once the order is confirmed', async () => {
+    db.order.findFirst.mockResolvedValue({
+      id: 77,
+      status: OrderStatus.CONFIRMED,
+      items: [],
+    });
+
+    await expect(
+      service.updateMyOrder(
+        77,
+        { guestToken },
+        { fulfillmentType: FulfillmentType.PICKUP },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.cancelMyOrder(77, { guestToken }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(db.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('lets a guest cancel a PENDING order and restores stock with null actorId', async () => {
+    const pendingOrder = {
+      id: 77,
+      shopId: 10,
+      userId: null,
+      guestTokenHash,
+      status: OrderStatus.PENDING,
+      fulfillmentType: FulfillmentType.DELIVERY,
+      itemsTotal: new Prisma.Decimal('70.00'),
+      deliveryFee: new Prisma.Decimal('20.00'),
+      total: new Prisma.Decimal('90.00'),
+      items: [
+        {
+          id: 1,
+          orderId: 77,
+          productId: 100,
+          variantId: 11,
+          productName: 'Perfume 100',
+          brand: 'Dior',
+          imageUrl: null,
+          sku: 'SKU-11',
+          ml: 20,
+          quantity: 2,
+          unitPrice: new Prisma.Decimal('35.00'),
+          lineTotal: new Prisma.Decimal('70.00'),
+        },
+      ],
+    };
+    db.order.findFirst.mockResolvedValue(pendingOrder);
+    db.order.update.mockResolvedValue({
+      ...pendingOrder,
+      status: OrderStatus.CANCELLED,
+    });
+
+    const cancelled = await service.cancelMyOrder(77, { guestToken });
+    expect(cancelled.status).toBe('CANCELLED');
+    expect(db.product.updateMany).toHaveBeenCalledWith({
+      where: { id: 100, stockMl: { lte: 2147483647 - 40 } },
+      data: { stockMl: { increment: 40 } },
+    });
+    expect(db.stockMovement.create).toHaveBeenCalledWith({
+      data: {
+        productId: 100,
+        type: 'RETURN',
+        deltaMl: 40,
+        balanceMl: 120,
+        actorId: null,
+        note: 'Order #77 cancelled',
+      },
+    });
+  });
+
+  it('claims guest orders onto a customer account when signing in', async () => {
+    db.order.updateMany.mockResolvedValue({ count: 2 });
+    const result = await service.claimGuestOrders(customer.id, guestToken);
+    expect(result).toEqual({ claimed: 2 });
+    expect(db.order.updateMany).toHaveBeenCalledWith({
+      where: { userId: null, guestTokenHash },
+      data: { userId: customer.id, guestTokenHash: null },
     });
   });
 
@@ -290,7 +570,7 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
     expect(updated.total).toBe('105.00');
   });
 
-  it('restores product stockMl and records RETURN movement when order is cancelled', async () => {
+  it('restores product stockMl and records RETURN movement when order is cancelled by admin', async () => {
     const existingOrder = {
       id: 77,
       shopId: 10,
@@ -370,7 +650,7 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
     expect(db.product.updateMany).not.toHaveBeenCalled();
   });
 
-  it('requires address for DELIVERY and enforces delivery fee >= 20 TMT via ValidationPipe', async () => {
+  it('validates CreateOrderDto, UpdateOrderDto, and UpdateDeliveryFeeDto via ValidationPipe', async () => {
     const pipe = new ValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
@@ -403,6 +683,17 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
 
     await expect(
       pipe.transform(
+        { fulfillmentType: 'PICKUP', giftPackageId: null, address: null },
+        { type: 'body', metatype: UpdateOrderDto },
+      ),
+    ).resolves.toMatchObject({
+      fulfillmentType: 'PICKUP',
+      giftPackageId: null,
+      address: null,
+    });
+
+    await expect(
+      pipe.transform(
         { deliveryFee: 19.99 },
         { type: 'body', metatype: UpdateDeliveryFeeDto },
       ),
@@ -428,7 +719,9 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
       price: new Prisma.Decimal('70.00'),
     });
 
-    const [order] = await service.placeOrder(
+    const {
+      orders: [order],
+    } = await service.placeOrder(
       { userId: customer.id },
       {
         fullName: 'Kemal',
@@ -527,10 +820,40 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
     );
   });
 
-  it('throws NotFoundException when a user requests an inaccessible order', async () => {
+  it('throws NotFoundException when a user or guest requests an inaccessible order', async () => {
     db.order.findFirst.mockResolvedValue(null);
-    await expect(service.findOne(77, customer)).rejects.toBeInstanceOf(
+    await expect(
+      service.findOne(77, { user: customer }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.findOne(77, {})).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('sets long-lived HttpOnly guest order cookie and rejects malformed tokens', () => {
+    const session = new OrderSession(
+      new ConfigService({ NODE_ENV: 'production' }),
+    );
+    const response = {
+      cookie: jest.fn(),
+      clearCookie: jest.fn(),
+    };
+    session.saveGuestToken(response as unknown as Response, guestToken);
+    expect(response.cookie).toHaveBeenCalledWith(
+      '__Host-guest_orders',
+      guestToken,
+      {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: GUEST_ORDER_LIFETIME_MS,
+      },
+    );
+    expect(
+      session.readGuestToken({
+        cookies: { '__Host-guest_orders': 'invalid' },
+      } as unknown as Request),
+    ).toBeUndefined();
   });
 });

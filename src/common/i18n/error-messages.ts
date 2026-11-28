@@ -148,6 +148,18 @@ const EXACT: Record<string, Text> = {
     tk: 'Sargyt şol bir wagtda üýtgedildi; täzeläp, gaýtadan synanyşyň.',
     ru: 'Заказ изменился; обновите страницу и попробуйте снова.',
   },
+  'Only pending orders can be modified': {
+    tk: 'Diňe tassyklanmadyk sargytlary üýtgedip bolýar.',
+    ru: 'Изменять можно только неподтверждённые заказы.',
+  },
+  'Only pending orders can be cancelled': {
+    tk: 'Diňe tassyklanmadyk sargytlary ýatyryp bolýar.',
+    ru: 'Отменить можно только неподтверждённые заказы.',
+  },
+  'Delivery address is required': {
+    tk: 'Eltip bermek üçin salgyny giriziň.',
+    ru: 'Укажите адрес доставки.',
+  },
   'phone must be a valid phone number': {
     tk: 'Dogry telefon belgisini giriziň.',
     ru: 'Укажите корректный номер телефона.',

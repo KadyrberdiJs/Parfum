@@ -87,7 +87,7 @@ export async function deductCartStock(
 export async function returnOrderStock(
   transaction: Prisma.TransactionClient,
   order: LoadedOrder,
-  actorId: number,
+  actorId: number | null,
 ) {
   const returnedByProduct = groupMillilitresByProduct(order.items);
   for (const [productId, returnedMl] of returnedByProduct) {

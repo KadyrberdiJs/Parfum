@@ -21,12 +21,18 @@ describe('ProductService storefront listing', () => {
     product: { findMany: jest.fn(), findUnique: jest.fn() },
     productVariant: { groupBy: jest.fn() },
     productCollection: { findMany: jest.fn() },
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
   };
   let service: ProductService;
 
   beforeEach(() => {
     jest.resetAllMocks();
     db.product.findMany.mockResolvedValue([]);
+    db.$queryRaw.mockResolvedValue([]);
+    db.$transaction.mockImplementation(
+      (fn: (tx: unknown) => Promise<unknown>) => fn(db),
+    );
     service = new ProductService(
       db as unknown as PrismaService,
       {} as ImageService,
@@ -37,14 +43,12 @@ describe('ProductService storefront listing', () => {
     return Object.assign(new ProductQueryDto(), values);
   }
 
-  it('filters by category slug including its children, by collection and by search text', async () => {
+  it('filters by category slug including its children and by collection', async () => {
     db.category.findMany
       .mockResolvedValueOnce([{ id: 3 }])
       .mockResolvedValueOnce([{ id: 7 }, { id: 8 }]);
 
-    await service.findAll(
-      query({ category: 'unisex', collection: 'winter', q: 'oud' }),
-    );
+    await service.findAll(query({ category: 'unisex', collection: 'winter' }));
 
     expect(db.category.findMany).toHaveBeenNthCalledWith(1, {
       where: { slug: 'unisex' },
@@ -59,14 +63,69 @@ describe('ProductService storefront listing', () => {
           collections: {
             some: { collection: { slug: 'winter', isActive: true } },
           },
-          OR: [
-            { name: { contains: 'oud', mode: 'insensitive' } },
-            { brand: { contains: 'oud', mode: 'insensitive' } },
-          ],
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
     );
+  });
+
+  it('uses trigram search in a transaction, keeps relevance order and combines filters', async () => {
+    db.category.findMany
+      .mockResolvedValueOnce([{ id: 3 }])
+      .mockResolvedValueOnce([{ id: 7 }]);
+    db.$queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 9 }, { id: 4 }]);
+    db.product.findMany.mockResolvedValue([product(4, '90'), product(9, '50')]);
+
+    const result = await service.findAll(
+      query({ category: 'unisex', collection: 'winter', q: '  bakarat  ' }),
+    );
+
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(2);
+    const searchCall = db.$queryRaw.mock.calls[1] as [Prisma.Sql];
+    const searchSql = searchCall[0];
+    expect(searchSql.sql).toContain('<%');
+    expect(searchSql.values).toContain('bakarat');
+    expect(searchSql.values).toContain('winter');
+    expect(searchSql.values).toEqual(expect.arrayContaining([3, 7]));
+    expect(db.product.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: [9, 4] } } }),
+    );
+    expect(result.map((item) => item.id)).toEqual([9, 4]);
+  });
+
+  it('skips the trigram threshold transaction for short queries under 3 characters', async () => {
+    db.$queryRaw.mockResolvedValueOnce([{ id: 2 }]);
+    db.product.findMany.mockResolvedValue([product(2, '50')]);
+
+    const result = await service.findAll(query({ q: 'ou' }));
+
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(result.map((item) => item.id)).toEqual([2]);
+  });
+
+  it('returns an empty list early when search filters by a missing category', async () => {
+    db.category.findMany.mockResolvedValueOnce([]);
+
+    const result = await service.findAll(
+      query({ category: 'missing', q: 'oud' }),
+    );
+
+    expect(result).toEqual([]);
+    expect(db.$queryRaw).not.toHaveBeenCalled();
+    expect(db.product.findMany).not.toHaveBeenCalled();
+  });
+
+  it('returns an empty list without loading products when search finds no ids', async () => {
+    db.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    const result = await service.findAll(query({ q: 'unknown' }));
+
+    expect(result).toEqual([]);
+    expect(db.product.findMany).not.toHaveBeenCalled();
   });
 
   it('matches nothing when the category slug does not exist', async () => {
