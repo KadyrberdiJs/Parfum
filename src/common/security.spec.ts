@@ -135,25 +135,32 @@ describe('Request validation', () => {
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
-  it('validates the single JWT secret and optional Redis URL', () => {
+  it('validates the JWT settings and optional Redis URL', () => {
+    const validEnvironment = {
+      DATABASE_URL: 'postgresql://localhost/test',
+      JWT_SECRET: 'x'.repeat(32),
+      JWT_ACCESS_MINUTES: '15',
+      JWT_REFRESH_DAYS: '30',
+    };
     expect(() => validateEnvironment({})).toThrow('DATABASE_URL');
     expect(() =>
-      validateEnvironment({
-        DATABASE_URL: 'postgresql://localhost/test',
-        JWT_SECRET: 'short',
-      }),
+      validateEnvironment({ ...validEnvironment, JWT_SECRET: 'short' }),
     ).toThrow('at least 32');
     expect(() =>
+      validateEnvironment({ ...validEnvironment, JWT_ACCESS_MINUTES: '15m' }),
+    ).toThrow('JWT_ACCESS_MINUTES');
+    expect(() =>
+      validateEnvironment({ ...validEnvironment, JWT_REFRESH_DAYS: undefined }),
+    ).toThrow('JWT_REFRESH_DAYS');
+    expect(() =>
       validateEnvironment({
-        DATABASE_URL: 'postgresql://localhost/test',
-        JWT_SECRET: 'x'.repeat(32),
+        ...validEnvironment,
         REDIS_URL: 'http://localhost:6379',
       }),
     ).toThrow('Redis URL');
     expect(() =>
       validateEnvironment({
-        DATABASE_URL: 'postgresql://localhost/test',
-        JWT_SECRET: 'x'.repeat(32),
+        ...validEnvironment,
         REDIS_URL: 'redis://localhost:6379/2',
       }),
     ).not.toThrow();

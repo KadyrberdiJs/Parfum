@@ -1,5 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { UsersService } from '../users/users.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -26,6 +27,7 @@ describe('AuthService sessions', () => {
       users as unknown as UsersService,
       jwt as unknown as JwtService,
       db as unknown as PrismaService,
+      new ConfigService({ JWT_REFRESH_DAYS: '30' }),
     );
   });
   it('rejects inactive login accounts before issuing tokens', async () => {

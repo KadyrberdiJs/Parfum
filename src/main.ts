@@ -8,6 +8,7 @@ import {
 } from './modules/image/image-storage';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.set('trust proxy', 'loopback');
   setupApp(app);
   app.useStaticAssets(UPLOADS_DIRECTORY, { prefix: UPLOADS_URL_PREFIX });
   await app.listen(process.env.PORT ?? 4001);

@@ -20,7 +20,10 @@ import { RefreshCookie } from './refresh-cookie';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.getOrThrow<string>('JWT_SECRET'),
-        signOptions: { expiresIn: '15m' },
+        signOptions: {
+          expiresIn:
+            Number(config.getOrThrow<string>('JWT_ACCESS_MINUTES')) * 60,
+        },
       }),
     }),
   ],

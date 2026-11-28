@@ -1,5 +1,6 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
 import bcrypt from 'bcryptjs';
@@ -12,6 +13,7 @@ export class AuthService {
     private userService: UsersService,
     private jwtService: JwtService,
     private prisma: PrismaService,
+    private config: ConfigService,
   ) {}
   private hashToken(token: string) {
     return createHash('sha256').update(token).digest('hex');
@@ -21,8 +23,10 @@ export class AuthService {
     db: Prisma.TransactionClient,
   ) {
     const payload = { sub: user.id, username: user.username, role: user.role };
+    const refreshLifetimeSeconds =
+      Number(this.config.getOrThrow<string>('JWT_REFRESH_DAYS')) * 24 * 60 * 60;
     const expiresAt = new Date(
-      (Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60) * 1000,
+      (Math.floor(Date.now() / 1000) + refreshLifetimeSeconds) * 1000,
     );
     const accessToken = await this.jwtService.signAsync({
       ...payload,
@@ -30,7 +34,7 @@ export class AuthService {
     });
     const refreshToken = await this.jwtService.signAsync(
       { ...payload, type: 'refresh' },
-      { expiresIn: '30d', jwtid: randomUUID() },
+      { expiresIn: refreshLifetimeSeconds, jwtid: randomUUID() },
     );
     await db.refreshToken.create({
       data: {

@@ -13,7 +13,11 @@ import { UsersService } from '../users/users.service';
 
 const secret = 'single-test-signing-secret-at-least-32-characters';
 const jwt = new JwtService({ secret, signOptions: { expiresIn: '15m' } });
-const config = new ConfigService({ JWT_SECRET: secret });
+const config = new ConfigService({
+  JWT_SECRET: secret,
+  JWT_ACCESS_MINUTES: '15',
+  JWT_REFRESH_DAYS: '30',
+});
 const refreshCookie = new RefreshCookie(config);
 function context(token: string): ExecutionContext {
   // Access routes read the Bearer header; refresh reads only the httpOnly cookie.
@@ -59,6 +63,7 @@ describe('Single-secret token separation', () => {
       {} as UsersService,
       jwt,
       db as unknown as PrismaService,
+      config,
     );
     const tokens = await service.refresh(1, 'stored-token');
     const access = jwt.verify<{ type: string; exp: number; iat: number }>(

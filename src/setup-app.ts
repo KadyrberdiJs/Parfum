@@ -13,7 +13,7 @@ export function setupApp(app: INestApplication) {
     }),
   );
   const origins = (
-    app.get(ConfigService).get<string>('CART_ALLOWED_ORIGINS') ?? ''
+    app.get(ConfigService).get<string>('CORS_ALLOWED_ORIGINS') ?? ''
   )
     .split(',')
     .map((origin) => origin.trim())

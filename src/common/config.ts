@@ -7,6 +7,11 @@ export function validateEnvironment(env: Record<string, unknown>) {
   }
   if ((env.JWT_SECRET as string).length < 32)
     throw new Error('JWT_SECRET must contain at least 32 characters');
+  for (const key of ['JWT_ACCESS_MINUTES', 'JWT_REFRESH_DAYS']) {
+    const value = Number(env[key]);
+    if (!Number.isInteger(value) || value <= 0)
+      throw new Error(`${key} must be a positive whole number`);
+  }
   const url = new URL(env.DATABASE_URL as string);
   if (!['postgres:', 'postgresql:'].includes(url.protocol))
     throw new Error('DATABASE_URL must be a PostgreSQL URL');

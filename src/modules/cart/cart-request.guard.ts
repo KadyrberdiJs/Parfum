@@ -24,7 +24,7 @@ export class CartRequestGuard implements CanActivate {
     if (request.get('X-Cart-Request') !== '1')
       throw new ForbiddenException('X-Cart-Request: 1 is required');
     const origin = request.get('Origin');
-    const allowed = (this.config.get<string>('CART_ALLOWED_ORIGINS') ?? '')
+    const allowed = (this.config.get<string>('CORS_ALLOWED_ORIGINS') ?? '')
       .split(',')
       .map((value) => value.trim())
       .filter(Boolean);

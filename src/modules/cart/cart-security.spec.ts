@@ -52,7 +52,7 @@ describe('Cart authentication and browser boundaries', () => {
   const secret = 'cart-test-secret-at-least-32-characters';
   const config = new ConfigService({
     JWT_SECRET: secret,
-    CART_ALLOWED_ORIGINS: 'https://shop.example.com',
+    CORS_ALLOWED_ORIGINS: 'https://shop.example.com',
   });
   beforeEach(() => {
     new JwtStrategy(
