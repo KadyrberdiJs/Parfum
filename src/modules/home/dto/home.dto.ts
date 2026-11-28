@@ -47,6 +47,47 @@ class HomeContentDto {
   @MaxLength(80)
   linkLabel?: string | null;
 
+  // Turkmen and Russian versions; left empty, the English text above is shown.
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  eyebrowTk?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  eyebrowRu?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  titleTk?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  titleRu?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  bodyTk?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  bodyRu?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  linkLabelTk?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  linkLabelRu?: string | null;
+
   @IsOptional()
   @IsString()
   @MaxLength(500)
@@ -99,6 +140,17 @@ export class CreateAnnouncementDto {
   @MinLength(1)
   @MaxLength(200)
   text: string;
+
+  // Turkmen and Russian versions; left empty, the English text above is shown.
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  textTk?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  textRu?: string | null;
 
   @IsOptional()
   @IsString()

@@ -1,16 +1,20 @@
 // Paid gift wrapping a customer can add at checkout (bag and ribbon, card, chocolates...).
 // Orders keep a snapshot of the name and fee, so editing or deleting a package never changes past orders.
 model GiftPackage {
-  id          Int                @id @default(autoincrement())
-  name        String
-  description String?
-  price       Decimal            @db.Decimal(10, 2)
-  position    Int                @default(0)
-  isActive    Boolean            @default(true) @map("is_active")
-  images      GiftPackageImage[]
-  orders      Order[]
-  createdAt   DateTime           @default(now()) @map("created_at")
-  updatedAt   DateTime           @updatedAt @map("updated_at")
+  id            Int                @id @default(autoincrement())
+  name          String
+  nameTk        String?            @map("name_tk")
+  nameRu        String?            @map("name_ru")
+  description   String?
+  descriptionTk String?            @map("description_tk")
+  descriptionRu String?            @map("description_ru")
+  price         Decimal            @db.Decimal(10, 2)
+  position      Int                @default(0)
+  isActive      Boolean            @default(true) @map("is_active")
+  images        GiftPackageImage[]
+  orders        Order[]
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
 
   @@map("gift_packages")
 }

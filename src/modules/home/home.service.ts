@@ -23,9 +23,18 @@ export const FEATURED_PRODUCT_LIMIT = 12;
 export const TAB_PRODUCT_LIMIT = 4;
 
 const linkTarget = {
-  select: { id: true, name: true, slug: true, isActive: true },
+  select: {
+    id: true,
+    name: true,
+    nameTk: true,
+    nameRu: true,
+    slug: true,
+    isActive: true,
+  },
 };
-const categoryTarget = { select: { id: true, name: true, slug: true } };
+const categoryTarget = {
+  select: { id: true, name: true, nameTk: true, nameRu: true, slug: true },
+};
 
 function sectionInclude(onlyActive: boolean) {
   return {
@@ -67,7 +76,13 @@ export class HomeService {
       this.prisma.announcement.findMany({
         where: { isActive: true },
         orderBy: [...orderedByPosition],
-        select: { id: true, text: true, linkUrl: true },
+        select: {
+          id: true,
+          text: true,
+          textTk: true,
+          textRu: true,
+          linkUrl: true,
+        },
       }),
       this.prisma.homeSection.findMany({
         where: { isActive: true },

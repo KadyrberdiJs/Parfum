@@ -182,6 +182,28 @@ describe('HTTP security contracts', () => {
     );
     expect(cookies.join(';')).toMatch(/refresh_token=;.*HttpOnly/);
   });
+  it('answers errors in the language of Accept-Language', async () => {
+    const english = await request(app.getHttpServer())
+      .get('/users')
+      .expect(401);
+    expect((english.body as { message: unknown }).message).toBe('Unauthorized');
+    const russian = await request(app.getHttpServer())
+      .get('/users')
+      .set('Accept-Language', 'ru')
+      .expect(401);
+    expect((russian.body as { message: unknown }).message).toBe(
+      'Требуется вход.',
+    );
+    const validation = await request(app.getHttpServer())
+      .patch('/users/me')
+      .auth(access(2), { type: 'bearer' })
+      .set('Accept-Language', 'tk')
+      .send({ password: 'new-password' })
+      .expect(400);
+    expect((validation.body as { message: unknown }).message).toEqual([
+      '“password” meýdany garaşylmaýar.',
+    ]);
+  });
   it('rate limits repeated login attempts', async () => {
     for (let i = 0; i < 10; i++)
       await request(app.getHttpServer())

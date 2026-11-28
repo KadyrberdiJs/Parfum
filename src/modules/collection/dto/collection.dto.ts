@@ -32,6 +32,27 @@ export class CreateCollectionDto {
   @MaxLength(500)
   description?: string | null;
 
+  // Turkmen and Russian versions; left empty, the English text above is shown.
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  nameTk?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  nameRu?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  descriptionTk?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  descriptionRu?: string | null;
+
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsBoolean()
   isActive?: boolean;

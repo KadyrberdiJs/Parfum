@@ -22,9 +22,17 @@ model HomeSection {
   position     Int                @default(0)
   isActive     Boolean            @default(true) @map("is_active")
   eyebrow      String?
+  eyebrowTk    String?            @map("eyebrow_tk")
+  eyebrowRu    String?            @map("eyebrow_ru")
   title        String?
+  titleTk      String?            @map("title_tk")
+  titleRu      String?            @map("title_ru")
   body         String?
+  bodyTk       String?            @map("body_tk")
+  bodyRu       String?            @map("body_ru")
   linkLabel    String?            @map("link_label")
+  linkLabelTk  String?            @map("link_label_tk")
+  linkLabelRu  String?            @map("link_label_ru")
   linkUrl      String?            @map("link_url")
   categoryId   Int?               @map("category_id")
   category     Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
@@ -46,9 +54,17 @@ model HomeSectionItem {
   position     Int             @default(0)
   isActive     Boolean         @default(true) @map("is_active")
   eyebrow      String?
+  eyebrowTk    String?         @map("eyebrow_tk")
+  eyebrowRu    String?         @map("eyebrow_ru")
   title        String?
+  titleTk      String?         @map("title_tk")
+  titleRu      String?         @map("title_ru")
   body         String?
+  bodyTk       String?         @map("body_tk")
+  bodyRu       String?         @map("body_ru")
   linkLabel    String?         @map("link_label")
+  linkLabelTk  String?         @map("link_label_tk")
+  linkLabelRu  String?         @map("link_label_ru")
   linkUrl      String?         @map("link_url")
   categoryId   Int?            @map("category_id")
   category     Category?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
@@ -94,6 +110,8 @@ model HomeItemImage {
 model Announcement {
   id        Int      @id @default(autoincrement())
   text      String
+  textTk    String?  @map("text_tk")
+  textRu    String?  @map("text_ru")
   linkUrl   String?  @map("link_url")
   position  Int      @default(0)
   isActive  Boolean  @default(true) @map("is_active")

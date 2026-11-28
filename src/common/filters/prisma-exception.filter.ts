@@ -1,6 +1,8 @@
 import { ArgumentsHost, Catch, ExceptionFilter, Logger } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { Prisma } from '../../../generated/prisma/client';
+import { translateMessage } from '../i18n/error-messages';
+import { resolveLocale } from '../i18n/locale';
 @Catch(Prisma.PrismaClientKnownRequestError)
 export class PrismaExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(PrismaExceptionFilter.name);
@@ -17,10 +19,16 @@ export class PrismaExceptionFilter implements ExceptionFilter {
     ];
     if (statusCode === 500)
       this.logger.error(`Database error: ${exception.code}`);
-    return host
-      .switchToHttp()
+    const http = host.switchToHttp();
+    const locale = resolveLocale(
+      http.getRequest<Request>().headers['accept-language'],
+    );
+    return http
       .getResponse<Response>()
       .status(statusCode)
-      .json({ statusCode, message });
+      .json({
+        statusCode,
+        message: translateMessage(message, locale, statusCode),
+      });
   }
 }

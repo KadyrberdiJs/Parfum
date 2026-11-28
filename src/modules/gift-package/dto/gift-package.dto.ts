@@ -23,6 +23,27 @@ export class CreateGiftPackageDto {
   @MaxLength(500)
   description?: string | null;
 
+  // Turkmen and Russian versions; left empty, the English text above is shown.
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  nameTk?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  nameRu?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  descriptionTk?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  descriptionRu?: string | null;
+
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(99999999.99)

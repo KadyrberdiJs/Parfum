@@ -423,6 +423,8 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
     db.giftPackage.findFirst.mockResolvedValue({
       id: 3,
       name: 'Signature gift',
+      nameTk: 'Aýratyn sowgat',
+      nameRu: null,
       price: new Prisma.Decimal('70.00'),
     });
 
@@ -441,11 +443,19 @@ describe('OrderService checkout, snapshots, delivery fees, and cancellations', (
 
     expect(db.giftPackage.findFirst).toHaveBeenCalledWith({
       where: { id: 3, isActive: true },
-      select: { id: true, name: true, price: true },
+      select: {
+        id: true,
+        name: true,
+        nameTk: true,
+        nameRu: true,
+        price: true,
+      },
     });
     expect(order).toMatchObject({
       giftPackageId: 3,
       giftPackageName: 'Signature gift',
+      giftPackageNameTk: 'Aýratyn sowgat',
+      giftPackageNameRu: null,
       giftRecipient: 'Aylar',
       giftMessage: 'Happy birthday',
       itemsTotal: '50.00',

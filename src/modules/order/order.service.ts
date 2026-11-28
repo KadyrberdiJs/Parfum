@@ -29,7 +29,13 @@ import { buildItemSnapshot } from './order-snapshot';
 import { deductCartStock, returnOrderStock } from './order-stock';
 import { LoadedOrder, orderInclude } from './order.types';
 
-type GiftChoice = { id: number; name: string; price: Prisma.Decimal };
+type GiftChoice = {
+  id: number;
+  name: string;
+  nameTk: string | null;
+  nameRu: string | null;
+  price: Prisma.Decimal;
+};
 
 @Injectable()
 export class OrderService {
@@ -211,7 +217,7 @@ export class OrderService {
     if (!giftPackageId) return null;
     const giftPackage = await transaction.giftPackage.findFirst({
       where: { id: giftPackageId, isActive: true },
-      select: { id: true, name: true, price: true },
+      select: { id: true, name: true, nameTk: true, nameRu: true, price: true },
     });
     if (!giftPackage)
       throw new BadRequestException(
@@ -233,6 +239,8 @@ export class OrderService {
       ? {
           giftPackageId: gift.id,
           giftPackageName: gift.name,
+          giftPackageNameTk: gift.nameTk,
+          giftPackageNameRu: gift.nameRu,
           giftFee,
           giftRecipient: dto.giftRecipient || null,
           giftMessage: dto.giftMessage || null,
