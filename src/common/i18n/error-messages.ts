@@ -198,6 +198,14 @@ const EXACT: Record<string, Text> = {
     tk: 'Harydyň azyndan bir göwrümi bolmaly.',
     ru: 'У товара должен быть хотя бы один объём.',
   },
+  'Discount end date must be after start date': {
+    tk: 'Arzanladyşyň gutarýan wagty başlanýan wagtyndan soň bolmaly.',
+    ru: 'Дата окончания скидки должна быть позже даты начала.',
+  },
+  'Discount dates require a discount percentage': {
+    tk: 'Arzanladyş seneleri üçin arzanladyş göterimi görkezilmeli.',
+    ru: 'Для указания сроков скидки нужно задать процент скидки.',
+  },
   'Every variant must belong to this product': {
     tk: 'Ähli göwrümler şu haryda degişli bolmaly.',
     ru: 'Все объёмы должны относиться к этому товару.',
@@ -351,6 +359,16 @@ const FIELDS: Record<string, Text> = {
   type: { tk: 'Görnüşi', ru: 'Тип' },
   q: { tk: 'Gözleg', ru: 'Поиск' },
   sort: { tk: 'Tertip', ru: 'Сортировка' },
+  discountPercent: { tk: 'Arzanladyş (%)', ru: 'Скидка (%)' },
+  discountStartsAt: {
+    tk: 'Arzanladyşyň başlanýan wagty',
+    ru: 'Начало скидки',
+  },
+  discountEndsAt: {
+    tk: 'Arzanladyşyň gutarýan wagty',
+    ru: 'Окончание скидки',
+  },
+  onSale: { tk: 'Arzanladyşly', ru: 'Со скидкой' },
 };
 
 function field(path: string, locale: 'tk' | 'ru') {
@@ -650,6 +668,16 @@ const RULES: Rule[] = [
         l,
         `${field(p, l)} ${v} bolmaly däl.`,
         `Поле «${field(p, l)}» не должно быть равно ${v}.`,
+      ),
+    ),
+  ],
+  [
+    /^(.+) must be a valid ISO 8601 date string$/,
+    validation((p, _, l) =>
+      tr(
+        l,
+        `${field(p, l)} dogry sene we wagt (ISO 8601) bolmaly.`,
+        `Поле «${field(p, l)}» должно быть корректной датой (ISO 8601).`,
       ),
     ),
   ],

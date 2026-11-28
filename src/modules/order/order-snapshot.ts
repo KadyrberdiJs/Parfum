@@ -1,9 +1,15 @@
+import {
+  calculateDiscountedPrice,
+  getActiveDiscountPercent,
+} from '../product/product-discount';
 import { LoadedCartItem } from './order.types';
 
 // Creates a frozen snapshot of a cart item at checkout time.
-export function buildItemSnapshot(item: LoadedCartItem) {
+export function buildItemSnapshot(item: LoadedCartItem, now = new Date()) {
   const { variant } = item;
-  const lineTotal = variant.price.mul(item.quantity);
+  const discountPercent = getActiveDiscountPercent(variant.product, now);
+  const unitPrice = calculateDiscountedPrice(variant.price, discountPercent);
+  const lineTotal = unitPrice.mul(item.quantity);
   return {
     productId: variant.productId,
     variantId: variant.id,
@@ -13,7 +19,9 @@ export function buildItemSnapshot(item: LoadedCartItem) {
     sku: variant.sku,
     ml: variant.ml,
     quantity: item.quantity,
-    unitPrice: variant.price,
+    unitPrice,
+    originalUnitPrice: discountPercent ? variant.price : null,
+    discountPercent,
     lineTotal,
   };
 }

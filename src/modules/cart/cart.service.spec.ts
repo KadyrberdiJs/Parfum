@@ -31,6 +31,9 @@ function variant(
       shopId: 1,
       isActive: true,
       stockMl,
+      discountPercent: null,
+      discountStartsAt: null,
+      discountEndsAt: null,
       shop: { name: 'Aroma', status: 'APPROVED' },
     },
   };
@@ -295,5 +298,47 @@ describe('Cart stock checks and account merging', () => {
       available: false,
     });
     expect(view.hasAvailabilityIssues).toBe(true);
+  });
+  it('applies active product discounts to cart unit prices and totals', () => {
+    const discounted = variant(11, 10, 100, 1);
+    discounted.price = new Prisma.Decimal('100.00');
+    discounted.product.discountPercent = 25;
+    discounted.product.discountStartsAt = new Date('2026-11-01T00:00:00.000Z');
+    discounted.product.discountEndsAt = new Date('2026-12-01T00:00:00.000Z');
+
+    const expired = variant(12, 30, 100, 2);
+    expired.price = new Prisma.Decimal('200.00');
+    expired.product.discountPercent = 50;
+    expired.product.discountEndsAt = new Date('2026-11-20T00:00:00.000Z');
+
+    const view = presentCart(
+      cart(
+        1,
+        [
+          { variantId: 11, quantity: 2 },
+          { variantId: 12, quantity: 1 },
+        ],
+        [discounted, expired],
+      ),
+      new Date('2026-11-28T12:00:00.000Z'),
+    );
+
+    expect(view.originalTotal).toBe('400.00');
+    expect(view.discountTotal).toBe('50.00');
+    expect(view.total).toBe('350.00');
+    expect(view.items[0]).toMatchObject({
+      unitPrice: '75.00',
+      originalUnitPrice: '100.00',
+      discountPercent: 25,
+      lineTotal: '150.00',
+      originalLineTotal: '200.00',
+    });
+    expect(view.items[1]).toMatchObject({
+      unitPrice: '200.00',
+      originalUnitPrice: '200.00',
+      discountPercent: null,
+      lineTotal: '200.00',
+      originalLineTotal: '200.00',
+    });
   });
 });

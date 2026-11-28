@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -38,6 +39,12 @@ function idList({ value }: { value: unknown }) {
     .map(Number);
 }
 
+function optionalBoolean({ value }: { value: unknown }) {
+  if (value === 'true' || value === true) return true;
+  if (value === 'false' || value === false) return false;
+  return value;
+}
+
 export class ProductQueryDto extends PaginationDto {
   @IsOptional()
   @Type(() => Number)
@@ -69,6 +76,11 @@ export class ProductQueryDto extends PaginationDto {
   @IsOptional()
   @IsIn(PRODUCT_SORTS)
   sort?: ProductSort;
+
+  @IsOptional()
+  @Transform(optionalBoolean)
+  @IsBoolean()
+  onSale?: boolean;
 
   @IsOptional()
   @Transform(idList)

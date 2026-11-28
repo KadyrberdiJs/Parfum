@@ -3,6 +3,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsDateString,
   IsInt,
   IsNumber,
   IsOptional,
@@ -69,6 +70,20 @@ export class CreateProductDto {
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(99)
+  discountPercent?: number | null;
+
+  @IsOptional()
+  @IsDateString()
+  discountStartsAt?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  discountEndsAt?: string | null;
 
   @IsInt()
   @IsPositive()

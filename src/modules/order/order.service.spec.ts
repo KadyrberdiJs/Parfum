@@ -54,6 +54,9 @@ function makeVariant(
       shopId,
       isActive: true,
       stockMl,
+      discountPercent: null,
+      discountStartsAt: null,
+      discountEndsAt: null,
       shop: { name: `Shop ${shopId}`, status: 'APPROVED' },
     },
   };
@@ -298,8 +301,43 @@ describe('OrderService checkout, guest cookies, edits, delivery fees, and cancel
       fulfillmentType: 'PICKUP',
       address: null,
       itemsTotal: '50.00',
+      discountTotal: '0.00',
       deliveryFee: '0.00',
       total: '50.00',
+    });
+  });
+
+  it('freezes active product discounts on order item snapshots and computes discountTotal', async () => {
+    const v1 = makeVariant(11, 10, '100.00', 10, 100, 100);
+    v1.product.discountPercent = 20;
+    db.cart.findUnique.mockResolvedValue(
+      makeCart([{ variant: v1, quantity: 2 }]),
+    );
+
+    const {
+      orders: [order],
+    } = await service.placeOrder(
+      { userId: customer.id },
+      {
+        fullName: 'Kemal',
+        phone: '+99365123456',
+        fulfillmentType: FulfillmentType.PICKUP,
+      },
+    );
+
+    expect(order).toMatchObject({
+      itemsTotal: '160.00',
+      discountTotal: '40.00',
+      deliveryFee: '0.00',
+      total: '160.00',
+      items: [
+        expect.objectContaining({
+          unitPrice: '80.00',
+          originalUnitPrice: '100.00',
+          discountPercent: 20,
+          lineTotal: '160.00',
+        }),
+      ],
     });
   });
 

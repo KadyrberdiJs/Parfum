@@ -59,9 +59,11 @@ model OrderItem {
   imageUrl    String?         @map("image_url")
   sku         String?
   ml          Int
-  quantity    Int
-  unitPrice   Decimal         @map("unit_price") @db.Decimal(10, 2)
-  lineTotal   Decimal         @map("line_total") @db.Decimal(10, 2)
+  quantity          Int
+  unitPrice         Decimal         @map("unit_price") @db.Decimal(10, 2)
+  originalUnitPrice Decimal?        @map("original_unit_price") @db.Decimal(10, 2)
+  discountPercent   Int?            @map("discount_percent")
+  lineTotal         Decimal         @map("line_total") @db.Decimal(10, 2)
 
   @@index([orderId])
   @@index([productId])

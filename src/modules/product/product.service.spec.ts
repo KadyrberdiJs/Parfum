@@ -23,6 +23,7 @@ describe('ProductService permissions and invariants', () => {
       findUnique: jest.fn(),
       findMany: jest.fn(),
     },
+    $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   };
   const imageService = { deleteQueuedFiles: jest.fn() };
@@ -30,6 +31,7 @@ describe('ProductService permissions and invariants', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     db.product.findMany.mockResolvedValue([]);
+    db.$queryRaw.mockResolvedValue([]);
     db.$transaction.mockImplementation(
       (fn: (tx: unknown) => Promise<unknown>) => fn(db),
     );
@@ -198,6 +200,7 @@ describe('ProductService permissions and invariants', () => {
     );
   });
   it('uses the same visibility rule for list and detail', async () => {
+    db.$queryRaw.mockResolvedValue([{ id: 5 }]);
     db.product.findUnique.mockResolvedValue({
       id: 5,
       stockMl: 40,
@@ -209,6 +212,7 @@ describe('ProductService permissions and invariants', () => {
     });
     await service.findAll();
     const product = await service.findOne(5);
+    expect(product.inStock).toBe(true);
     expect(product.variants).toEqual([
       { id: 1, ml: 10, available: true, maxQuantity: 4 },
       { id: 2, ml: 50, available: false, maxQuantity: 0 },
@@ -218,11 +222,41 @@ describe('ProductService permissions and invariants', () => {
         where: { id: 5, isActive: true, shop: { status: 'APPROVED' } },
       }),
     );
-    expect(db.product.findMany).toHaveBeenCalledWith(
+    const catalogCall = db.$queryRaw.mock.calls[0] as [Prisma.Sql];
+    expect(catalogCall[0].sql).toContain(
+      "p.is_active = true AND s.status = 'APPROVED'",
+    );
+  });
+  it('validates and merges discount schedule updates and clears dates when discountPercent is null', async () => {
+    db.product.findFirst.mockResolvedValue({
+      discountPercent: 20,
+      discountStartsAt: new Date('2026-12-01T00:00:00.000Z'),
+      discountEndsAt: new Date('2026-12-10T00:00:00.000Z'),
+    });
+    db.product.update.mockResolvedValue({
+      id: 5,
+      stockMl: 100,
+      discountPercent: null,
+      discountStartsAt: null,
+      discountEndsAt: null,
+      variants: [{ id: 9, ml: 10, price: new Prisma.Decimal('50.00') }],
+      images: [],
+    });
+
+    await expect(
+      service.update(5, { discountEndsAt: '2026-11-30T00:00:00.000Z' }, user),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(db.product.update).not.toHaveBeenCalled();
+
+    const cleared = await service.update(5, { discountPercent: null }, user);
+    expect(cleared.activeDiscountPercent).toBeNull();
+    expect(db.product.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { isActive: true, shop: { status: 'APPROVED' } },
-        take: 20,
-        skip: 0,
+        data: {
+          discountPercent: null,
+          discountStartsAt: null,
+          discountEndsAt: null,
+        },
       }),
     );
   });

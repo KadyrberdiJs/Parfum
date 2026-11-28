@@ -16,12 +16,20 @@ import { ImageService } from '../image/image.service';
 import { orderedImages } from './product-image.service';
 import { ProductQueryDto } from './dto/product-query.dto';
 import {
+  DiscountSchedule,
+  hasDiscountInput,
+  mergeDiscountUpdate,
+  parseDiscountFields,
+} from './product-discount';
+import {
   presentProduct,
   publicProductInclude,
   publicProductWhere,
 } from './product-presenter';
 import {
+  buildProductCatalogQuery,
   buildProductSearchQuery,
+  buildShowcaseQuery,
   normalizeSearchQuery,
   ProductSearchFilter,
   TRIGRAM_SIMILARITY_THRESHOLD,
@@ -37,12 +45,24 @@ export class ProductService {
   ) {}
 
   async create(dto: CreateProductDto, user: AuthUser) {
-    const { variants, stockMl = 0, ...productData } = dto;
+    const {
+      variants,
+      stockMl = 0,
+      discountPercent,
+      discountStartsAt,
+      discountEndsAt,
+      ...productData
+    } = dto;
 
     const shop = await this.prisma.shop.findFirst({
       where: { id: dto.shopId, ...ownedShopWhere(user) },
     });
     if (!shop) throw new ForbiddenException('You do not own this shop');
+
+    const discountInput = { discountPercent, discountStartsAt, discountEndsAt };
+    const discountData = hasDiscountInput(discountInput)
+      ? parseDiscountFields(discountInput)
+      : {};
 
     const slug =
       productData.slug ?? (await this.generateFreeSlug(productData.name));
@@ -51,6 +71,7 @@ export class ProductService {
       const product = await this.prisma.product.create({
         data: {
           ...productData,
+          ...discountData,
           slug,
           stockMl,
           stockMovements:
@@ -91,71 +112,58 @@ export class ProductService {
     }
   }
 
-  // Storefront listing: filter by category, collection, search text or ids; sort by date, name or price.
+  // Storefront listing: filter by category, collection, sale state, search text or ids; in-stock items appear first.
   async findAll(query: ProductQueryDto = new ProductQueryDto()) {
+    const categoryIds = await this.resolveCategoryIds(query);
+    if (categoryIds && categoryIds.length === 0) return [];
+
     const searchTerm = query.q ? normalizeSearchQuery(query.q) : '';
     if (searchTerm) {
-      return this.findBySearch(query, searchTerm);
+      const ids = await this.searchProductIds({
+        searchTerm,
+        categoryIds,
+        collectionSlug: query.collection,
+        ids: query.ids,
+        onSale: query.onSale,
+        sort: query.sort,
+        skip: query.skip,
+        limit: query.limit,
+      });
+      return this.loadProductsInOrder(ids);
     }
-    const where = await this.buildPublicWhere(query);
-    const sort = query.sort ?? 'newest';
-    if (sort === 'price_asc' || sort === 'price_desc') {
-      return this.findSortedByPrice(where, query, sort);
-    }
-    const products = await this.prisma.product.findMany({
-      where,
-      skip: query.skip,
-      take: query.limit,
-      include: publicProductInclude,
-      orderBy:
-        sort === 'name'
-          ? [{ name: 'asc' }, { id: 'asc' }]
-          : [{ createdAt: 'desc' }, { id: 'desc' }],
-    });
-    return products.map((product) => presentProduct(product));
+
+    const rows = await this.prisma.$queryRaw<{ id: number }[]>(
+      buildProductCatalogQuery({
+        categoryIds,
+        collectionSlug: query.collection,
+        ids: query.ids,
+        onSale: query.onSale,
+        sort: query.sort,
+        skip: query.skip,
+        limit: query.limit,
+      }),
+    );
+    return this.loadProductsInOrder(rows.map((row) => row.id));
   }
 
-  // Products for a landing-page block: a collection keeps its own order, a category shows the newest first.
+  // Products for a landing-page block: in-stock first, keeping collection order or newest first for categories.
   async findShowcase(
     source: { categoryId?: number | null; collectionId?: number | null },
     limit: number,
   ) {
     if (source.collectionId) {
-      const links = await this.prisma.productCollection.findMany({
-        where: {
-          collectionId: source.collectionId,
-          product: publicProductWhere,
-        },
-        orderBy: [{ position: 'asc' }, { productId: 'asc' }],
-        take: limit,
-        select: { product: { include: publicProductInclude } },
-      });
-      return links.map((link) => presentProduct(link.product));
+      const rows = await this.prisma.$queryRaw<{ id: number }[]>(
+        buildShowcaseQuery({ collectionId: source.collectionId, limit }),
+      );
+      return this.loadProductsInOrder(rows.map((row) => row.id));
     }
     if (!source.categoryId) return [];
     const categoryIds = await this.withChildCategories([source.categoryId]);
-    const products = await this.prisma.product.findMany({
-      where: { ...publicProductWhere, categoryId: { in: categoryIds } },
-      take: limit,
-      include: publicProductInclude,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    });
-    return products.map((product) => presentProduct(product));
-  }
-
-  private async findBySearch(query: ProductQueryDto, searchTerm: string) {
-    const categoryIds = await this.resolveCategoryIds(query);
-    if (categoryIds && categoryIds.length === 0) return [];
-    const ids = await this.searchProductIds({
-      searchTerm,
-      categoryIds,
-      collectionSlug: query.collection,
-      ids: query.ids,
-      sort: query.sort,
-      skip: query.skip,
-      limit: query.limit,
-    });
-    return this.loadProductsInOrder(ids);
+    if (categoryIds.length === 0) return [];
+    const rows = await this.prisma.$queryRaw<{ id: number }[]>(
+      buildShowcaseQuery({ categoryIds, limit }),
+    );
+    return this.loadProductsInOrder(rows.map((row) => row.id));
   }
 
   private async searchProductIds(filter: ProductSearchFilter) {
@@ -173,23 +181,6 @@ export class ProductService {
       return tx.$queryRaw<{ id: number }[]>(searchQuery);
     });
     return rows.map((row) => row.id);
-  }
-
-  private async buildPublicWhere(
-    query: ProductQueryDto,
-  ): Promise<Prisma.ProductWhereInput> {
-    const where: Prisma.ProductWhereInput = { ...publicProductWhere };
-    const categoryIds = await this.resolveCategoryIds(query);
-    if (categoryIds) {
-      where.categoryId = { in: categoryIds };
-    }
-    if (query.collection) {
-      where.collections = {
-        some: { collection: { slug: query.collection, isActive: true } },
-      };
-    }
-    if (query.ids?.length) where.id = { in: query.ids };
-    return where;
   }
 
   private async resolveCategoryIds(query: ProductQueryDto) {
@@ -210,24 +201,6 @@ export class ProductService {
       select: { id: true },
     });
     return [...ids, ...children.map((child) => child.id)];
-  }
-
-  // Orders by each product's cheapest size, then loads that page of products in the same order.
-  private async findSortedByPrice(
-    where: Prisma.ProductWhereInput,
-    query: ProductQueryDto,
-    sort: 'price_asc' | 'price_desc',
-  ) {
-    const direction = sort === 'price_asc' ? 'asc' : 'desc';
-    const cheapest = await this.prisma.productVariant.groupBy({
-      by: ['productId'],
-      where: { product: where },
-      _min: { price: true },
-      orderBy: [{ _min: { price: direction } }, { productId: 'desc' }],
-      skip: query.skip,
-      take: query.limit,
-    });
-    return this.loadProductsInOrder(cheapest.map((row) => row.productId));
   }
 
   private async loadProductsInOrder(ids: number[]) {
@@ -308,9 +281,16 @@ export class ProductService {
   }
 
   async update(id: number, dto: UpdateProductDto, user: AuthUser) {
-    const { variants, ...productData } = dto;
+    const {
+      variants,
+      discountPercent,
+      discountStartsAt,
+      discountEndsAt,
+      ...productData
+    } = dto;
 
     const data: Prisma.ProductUncheckedUpdateInput = { ...productData };
+    const discountInput = { discountPercent, discountStartsAt, discountEndsAt };
 
     if (variants) {
       data.variants = this.buildVariantChanges(variants);
@@ -319,6 +299,20 @@ export class ProductService {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
+          if (hasDiscountInput(discountInput)) {
+            const existing = await tx.product.findFirst({
+              where: { id, AND: [ownedProductWhere(user)] },
+              select: {
+                discountPercent: true,
+                discountStartsAt: true,
+                discountEndsAt: true,
+              },
+            });
+            if (!existing) {
+              throw new NotFoundException(`Product with id:${id} not found!`);
+            }
+            Object.assign(data, mergeDiscountUpdate(existing, discountInput));
+          }
           const product = await tx.product.update({
             where: { id, AND: [ownedProductWhere(user)] },
             data: data,
@@ -395,10 +389,10 @@ export class ProductService {
   }
 
   private present<
-    T extends {
+    T extends DiscountSchedule & {
       images: ImageLink[];
       stockMl: number;
-      variants: { ml: number }[];
+      variants: { ml: number; price?: Prisma.Decimal }[];
     },
   >(product: T) {
     return presentProduct(product);

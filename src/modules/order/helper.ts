@@ -22,15 +22,27 @@ export function giftFeeOf(order: Pick<LoadedOrder, 'giftFee'>) {
 export function presentOrder(order: LoadedOrder) {
   const { guestTokenHash, ...publicOrder } = order;
   void guestTokenHash;
+  const discountTotal = order.items.reduce((sum, item) => {
+    if (!item.originalUnitPrice) return sum;
+    const itemSavings = item.originalUnitPrice
+      .minus(item.unitPrice)
+      .mul(item.quantity);
+    return sum.plus(itemSavings);
+  }, new Prisma.Decimal(0));
   return {
     ...publicOrder,
     itemsTotal: order.itemsTotal.toFixed(2),
+    discountTotal: discountTotal.toFixed(2),
     deliveryFee: order.deliveryFee.toFixed(2),
     giftFee: giftFeeOf(order).toFixed(2),
     total: order.total.toFixed(2),
     items: order.items.map((item) => ({
       ...item,
       unitPrice: item.unitPrice.toFixed(2),
+      originalUnitPrice: item.originalUnitPrice
+        ? item.originalUnitPrice.toFixed(2)
+        : null,
+      discountPercent: item.discountPercent ?? null,
       lineTotal: item.lineTotal.toFixed(2),
     })),
   };

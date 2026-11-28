@@ -48,6 +48,8 @@ function makeOrder(overrides: Partial<LoadedOrder> = {}): LoadedOrder {
         ml: 10,
         quantity: 2,
         unitPrice: new Prisma.Decimal('35.00'),
+        originalUnitPrice: null,
+        discountPercent: null,
         lineTotal: new Prisma.Decimal('70.00'),
       },
     ],

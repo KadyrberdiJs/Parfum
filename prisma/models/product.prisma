@@ -8,9 +8,12 @@ model Product {
   categoryId     Int                 @map("category_id")
   category       Category            @relation(fields: [categoryId], references: [id])
   shopId         Int                 @map("shop_id")
-  shop           Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  stockMl        Int                 @default(0) @map("stock_ml")
-  stockMovements StockMovement[]
+  shop             Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  stockMl          Int                 @default(0) @map("stock_ml")
+  discountPercent  Int?                @map("discount_percent")
+  discountStartsAt DateTime?           @map("discount_starts_at")
+  discountEndsAt   DateTime?           @map("discount_ends_at")
+  stockMovements   StockMovement[]
   orderItems     OrderItem[]
   images         ProductImage[]
   collections    ProductCollection[]

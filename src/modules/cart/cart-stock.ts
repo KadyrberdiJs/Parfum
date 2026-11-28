@@ -1,6 +1,10 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import {
+  calculateDiscountedPrice,
+  getActiveDiscountPercent,
+} from '../product/product-discount';
+import {
   LoadedCart,
   LoadedVariant,
   MAX_CART_ITEMS,
@@ -94,7 +98,7 @@ export function stockConflicts(
     }));
 }
 
-export function presentCart(cart: LoadedCart | null) {
+export function presentCart(cart: LoadedCart | null, now = new Date()) {
   const items = cart?.items ?? [];
   const variants = items.map((item) => item.variant);
   const selection = items.map(({ variantId, quantity }) => ({
@@ -115,9 +119,14 @@ export function presentCart(cart: LoadedCart | null) {
     );
   }
   let total = new Prisma.Decimal(0);
+  let originalTotal = new Prisma.Decimal(0);
   const lines = items.map((item) => {
     const { variant } = item;
-    const lineTotal = variant.price.mul(item.quantity);
+    const discountPercent = getActiveDiscountPercent(variant.product, now);
+    const unitPrice = calculateDiscountedPrice(variant.price, discountPercent);
+    const originalLineTotal = variant.price.mul(item.quantity);
+    const lineTotal = unitPrice.mul(item.quantity);
+    originalTotal = originalTotal.plus(originalLineTotal);
     total = total.plus(lineTotal);
     const inCartMl = millilitresByProduct.get(variant.productId) ?? 0;
     return {
@@ -131,8 +140,11 @@ export function presentCart(cart: LoadedCart | null) {
       imageUrl: variant.product.images[0]?.image.url ?? null,
       ml: variant.ml,
       quantity: item.quantity,
-      unitPrice: variant.price.toFixed(2),
+      unitPrice: unitPrice.toFixed(2),
+      originalUnitPrice: variant.price.toFixed(2),
+      discountPercent,
       lineTotal: lineTotal.toFixed(2),
+      originalLineTotal: originalLineTotal.toFixed(2),
       availableMl: variant.product.stockMl,
       inCartMl,
       remainingToAddMl: Math.max(0, variant.product.stockMl - inCartMl),
@@ -142,6 +154,8 @@ export function presentCart(cart: LoadedCart | null) {
   return {
     id: cart?.id ?? null,
     items: lines,
+    originalTotal: originalTotal.toFixed(2),
+    discountTotal: originalTotal.minus(total).toFixed(2),
     total: total.toFixed(2),
     conflicts,
     hasAvailabilityIssues: conflicts.length > 0,
