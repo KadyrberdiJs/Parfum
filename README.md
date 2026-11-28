@@ -21,7 +21,7 @@ Generated Prisma code is ignored by Git, so run `yarn prisma:generate` after ins
 
 ## Permissions
 
-Authentication is required by default. Only explicitly `@Public()` routes skip access-token authentication. Refresh/logout still enforce their separate refresh-token guard.
+Authentication is required by default. Only explicitly `@Public()` routes skip access-token authentication. Refresh still enforces its separate refresh-token (cookie) guard.
 
 | Endpoint                                    | Access                                                                       |
 | ------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -47,9 +47,9 @@ Both token types use the same `JWT_SECRET`. Access tokens contain `type: "access
 
 Send an access token in `Authorization: Bearer <accessToken>` for protected routes. Access tokens last 15 minutes; current account activity and role are read on each authenticated request.
 
-For `POST /auth/refresh` and `POST /auth/logout`, send the **refresh token** in the same Bearer header. Refresh tokens last 30 days, are stored as SHA-256 hashes, and are consumed and replaced in one serializable transaction. Expired/used tokens return 401; simultaneous database conflicts return 409. Clients should serialize refresh calls instead of refreshing in parallel. A replay is rejected without revoking unrelated device sessions; token-family reuse detection is not implemented.
+`POST /auth/login` and `POST /auth/refresh` return only `{ accessToken }` in the body; the **refresh token** is set as an httpOnly, `SameSite=Strict` cookie (`refresh_token`, or `__Host-refresh_token` when `NODE_ENV=production`, which also makes it `Secure`). Page scripts cannot read it. `POST /auth/refresh` reads only that cookie (a Bearer header is ignored). `POST /auth/logout` revokes the cookie's session and always clears the cookie. Refresh tokens last 30 days, are stored as SHA-256 hashes, and are consumed and replaced in one serializable transaction. Expired/used tokens return 401; simultaneous database conflicts return 409. Clients should serialize refresh calls instead of refreshing in parallel. A replay is rejected without revoking unrelated device sessions; token-family reuse detection is not implemented.
 
-`POST /auth/logout-all` uses an access token and revokes all refresh sessions for that user.
+`POST /auth/logout-all` uses an access token, revokes all refresh sessions for that user and clears the cookie.
 
 Change a password using:
 

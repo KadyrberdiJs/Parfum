@@ -148,24 +148,39 @@ describe('HTTP security contracts', () => {
       .expect(400));
   it('bounds pagination', () =>
     request(app.getHttpServer()).get('/products?limit=10000').expect(400));
-  it('logs out with a refresh token, not an access token', async () => {
+  it('refreshes only from the refresh cookie, not a Bearer header', async () => {
     const refreshToken = jwt.sign(
       { sub: 1, type: 'refresh' },
       { expiresIn: '30d' },
     );
     await request(app.getHttpServer())
-      .post('/auth/logout')
-      .auth(access(), { type: 'bearer' })
+      .post('/auth/refresh')
+      .auth(refreshToken, { type: 'bearer' })
       .expect(401);
     await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Cookie', `refresh_token=${access()}`)
+      .expect(401);
+    expect(db.refreshToken.deleteMany).not.toHaveBeenCalled();
+  });
+  it('logs out by revoking the refresh cookie and clearing it', async () => {
+    const refreshToken = jwt.sign(
+      { sub: 1, type: 'refresh' },
+      { expiresIn: '30d' },
+    );
+    const response = await request(app.getHttpServer())
       .post('/auth/logout')
-      .auth(refreshToken, { type: 'bearer' })
+      .set('Cookie', `refresh_token=${refreshToken}`)
       .expect(200);
     expect(db.refreshToken.deleteMany).toHaveBeenCalledWith({
       where: {
         tokenHash: createHash('sha256').update(refreshToken).digest('hex'),
       },
     });
+    const cookies = ([] as string[]).concat(
+      response.headers['set-cookie'] ?? [],
+    );
+    expect(cookies.join(';')).toMatch(/refresh_token=;.*HttpOnly/);
   });
   it('rate limits repeated login attempts', async () => {
     for (let i = 0; i < 10; i++)

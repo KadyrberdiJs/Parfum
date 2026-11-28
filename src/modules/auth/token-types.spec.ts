@@ -5,6 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt-strategies';
 import { RefreshStrategy } from './strategies/refresh-strategies';
+import { RefreshCookie } from './refresh-cookie';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RefreshAuthGuard } from './guards/refresh-auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
@@ -13,8 +14,13 @@ import { UsersService } from '../users/users.service';
 const secret = 'single-test-signing-secret-at-least-32-characters';
 const jwt = new JwtService({ secret, signOptions: { expiresIn: '15m' } });
 const config = new ConfigService({ JWT_SECRET: secret });
+const refreshCookie = new RefreshCookie(config);
 function context(token: string): ExecutionContext {
-  const request = { headers: { authorization: `Bearer ${token}` } };
+  // Access routes read the Bearer header; refresh reads only the httpOnly cookie.
+  const request = {
+    headers: { authorization: `Bearer ${token}` },
+    cookies: { [refreshCookie.name]: token },
+  };
   return {
     getHandler: () => context,
     getClass: () => JwtAuthGuard,
@@ -46,7 +52,7 @@ describe('Single-secret token separation', () => {
       (fn: (tx: unknown) => Promise<unknown>) => fn(db),
     );
     new JwtStrategy(db as unknown as PrismaService, config);
-    new RefreshStrategy(config);
+    new RefreshStrategy(config, refreshCookie);
   });
   it('issues both types with the same secret and distinct lifetimes', async () => {
     const service = new AuthService(
@@ -83,11 +89,25 @@ describe('Single-secret token separation', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(db.user.findUnique).not.toHaveBeenCalled();
   });
-  it('rejects access tokens on refresh/logout routes', async () => {
+  it('rejects access tokens on the refresh route', async () => {
     const token = jwt.sign({ sub: 1, type: 'access' });
     await expect(
       refreshGuard.canActivate(context(token)),
     ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+  it('ignores a refresh token sent only as a Bearer header', async () => {
+    const token = jwt.sign({ sub: 1, type: 'refresh' });
+    const request = { headers: { authorization: `Bearer ${token}` } };
+    const bearerOnly = {
+      ...context(token),
+      switchToHttp: () => ({
+        getRequest: () => request,
+        getResponse: () => ({}),
+      }),
+    } as unknown as ExecutionContext;
+    await expect(refreshGuard.canActivate(bearerOnly)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
   });
   it.each([undefined, 'unknown'])(
     'rejects missing or unknown type: %s',

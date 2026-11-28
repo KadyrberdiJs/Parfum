@@ -9,6 +9,7 @@ import { JwtStrategy } from './strategies/jwt-strategies';
 import { UsersModule } from '../users/users.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { RefreshStrategy } from './strategies/refresh-strategies';
+import { RefreshCookie } from './refresh-cookie';
 
 @Module({
   imports: [
@@ -23,7 +24,13 @@ import { RefreshStrategy } from './strategies/refresh-strategies';
       }),
     }),
   ],
-  providers: [AuthService, JwtStrategy, RefreshStrategy, LoginThrottleGuard],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    RefreshStrategy,
+    RefreshCookie,
+    LoginThrottleGuard,
+  ],
   controllers: [AuthController],
   exports: [JwtModule],
 })
