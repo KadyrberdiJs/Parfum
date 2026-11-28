@@ -20,6 +20,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { CollectionModule } from './modules/collection/collection.module';
 import { GiftPackageModule } from './modules/gift-package/gift-package.module';
 import { HomeModule } from './modules/home/home.module';
+import { SitemapModule } from './modules/sitemap/sitemap.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
@@ -40,6 +41,7 @@ import { HomeModule } from './modules/home/home.module';
     CollectionModule,
     GiftPackageModule,
     HomeModule,
+    SitemapModule,
   ],
   controllers: [AppController],
   providers: [

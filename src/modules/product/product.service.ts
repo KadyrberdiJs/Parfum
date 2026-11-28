@@ -20,6 +20,7 @@ import {
   publicProductInclude,
   publicProductWhere,
 } from './product-presenter';
+import { findFreeSlug, slugify } from './product-slug';
 
 @Injectable()
 export class ProductService {
@@ -36,10 +37,14 @@ export class ProductService {
     });
     if (!shop) throw new ForbiddenException('You do not own this shop');
 
+    const slug =
+      productData.slug ?? (await this.generateFreeSlug(productData.name));
+
     try {
       const product = await this.prisma.product.create({
         data: {
           ...productData,
+          slug,
           stockMl,
           stockMovements:
             stockMl > 0
@@ -334,6 +339,16 @@ export class ProductService {
     },
   >(product: T) {
     return presentProduct(product);
+  }
+
+  private async generateFreeSlug(name: string) {
+    const baseSlug = slugify(name);
+    const similarProducts = await this.prisma.product.findMany({
+      where: { slug: { startsWith: baseSlug } },
+      select: { slug: true },
+    });
+    const takenSlugs = new Set(similarProducts.map((product) => product.slug));
+    return findFreeSlug(baseSlug, takenSlugs);
   }
 
   private buildVariantChanges(

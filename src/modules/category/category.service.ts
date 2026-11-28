@@ -53,6 +53,18 @@ export class CategoryService {
     return category;
   }
 
+  async findBySlug(slug: string) {
+    const category = await this.prisma.category.findUnique({
+      where: { slug },
+      include: { children: true, parent: true },
+    });
+
+    if (!category) {
+      throw new NotFoundException(`Category "${slug}" not found!`);
+    }
+    return category;
+  }
+
   async update(id: number, dto: UpdateCategoryDto) {
     if (dto.parentId === id) {
       throw new BadRequestException('Category cannot be its own parent!');

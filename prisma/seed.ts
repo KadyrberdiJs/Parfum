@@ -13,7 +13,7 @@ import bcrypt from 'bcryptjs';
 import { copyFile, mkdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { extname, join } from 'path';
 import { PrismaClient, Prisma } from '../generated/prisma/client';
 
 const prisma = new PrismaClient({
@@ -300,7 +300,7 @@ async function main() {
           'Chocolate kraft bag, satin ribbon and a label written with their name.',
         price: new Prisma.Decimal(30),
         position: 0,
-        images: await imageLink('bag.jpg'),
+        images: await imageLink('bag.avif'),
       },
     });
     await prisma.giftPackage.create({
@@ -310,7 +310,7 @@ async function main() {
           'The gift bag, plus a card with your message and QR code, and Gladius chocolates.',
         price: new Prisma.Decimal(70),
         position: 1,
-        images: await imageLink('gift.jpg'),
+        images: await imageLink('gift.avif'),
       },
     });
   }
@@ -358,7 +358,7 @@ async function seedHome(
             title: 'The Refill Edit',
             linkLabel: 'Discover More',
             linkUrl: '/shop',
-            images: await slotLinks(['hero.jpg', 'sprays.jpg']),
+            images: await slotLinks(['hero.avif', 'sprays.avif']),
           },
           {
             position: 1,
@@ -366,7 +366,7 @@ async function seedHome(
             title: 'The Gift Edit',
             linkLabel: 'Discover More',
             linkUrl: '/#gift',
-            images: await slotLinks(['gift.jpg', 'bag.jpg']),
+            images: await slotLinks(['gift.avif', 'bag.avif']),
           },
           {
             position: 2,
@@ -374,7 +374,7 @@ async function seedHome(
             title: 'Your Fragrance, Our Bottle',
             linkLabel: 'Discover More',
             linkUrl: '/shop',
-            images: await slotLinks(['refill.jpg', 'lineup.jpg']),
+            images: await slotLinks(['refill.avif', 'lineup.avif']),
           },
         ],
       },
@@ -409,7 +409,7 @@ async function seedHome(
             title: 'Travel Sprays',
             linkLabel: '10 & 20 ml',
             linkUrl: '/shop',
-            images: await slotLinks(['sprays.jpg']),
+            images: await slotLinks(['sprays.avif']),
           },
           {
             position: 1,
@@ -417,7 +417,7 @@ async function seedHome(
             title: 'Gladius Flacons',
             linkLabel: '30 & 50 ml',
             linkUrl: '/shop',
-            images: await slotLinks(['refill.jpg']),
+            images: await slotLinks(['refill.avif']),
           },
           {
             position: 2,
@@ -425,7 +425,7 @@ async function seedHome(
             title: 'Made to Be Given',
             linkLabel: 'Discover More',
             linkUrl: '/#gift',
-            images: await slotLinks(['bag.jpg']),
+            images: await slotLinks(['bag.avif']),
           },
         ],
       },
@@ -440,7 +440,7 @@ async function seedHome(
       linkLabel: 'Discover the collection',
       linkUrl: '/shop?collection=perfumes-for-winter',
       collectionId: collections.get('perfumes-for-winter'),
-      images: await imageLink('hero.jpg'),
+      images: await imageLink('hero.avif'),
     },
   });
   await prisma.homeSection.create({
@@ -452,7 +452,7 @@ async function seedHome(
       body: 'Give any fragrance in Gladius wrapping: our chocolate kraft bag tied with satin ribbon, a label written with their name — and for the Signature gift, a card carrying your message and Gladius chocolates.',
       linkLabel: 'Choose a fragrance',
       linkUrl: '/shop',
-      images: await imageLink('gift.jpg'),
+      images: await imageLink('gift.avif'),
     },
   });
   await prisma.homeSection.create({
@@ -491,7 +491,7 @@ async function seedHome(
 async function storeAsset(fileName: string) {
   const source = join(ASSETS, fileName);
   if (!existsSync(source)) return null;
-  const storageKey = `images/${randomUUID()}.jpg`;
+  const storageKey = `images/${randomUUID()}${extname(fileName)}`;
   await mkdir(join(UPLOADS, 'images'), { recursive: true });
   await copyFile(source, join(UPLOADS, storageKey));
   return { storageKey, url: `/uploads/${storageKey}` };

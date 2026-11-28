@@ -18,6 +18,11 @@ export function validateEnvironment(env: Record<string, unknown>) {
   if (typeof env.REDIS_URL === 'string' && env.REDIS_URL.trim()) {
     parseRedisUrl(env.REDIS_URL);
   }
+  if (typeof env.STOREFRONT_URL === 'string' && env.STOREFRONT_URL.trim()) {
+    const storefrontUrl = new URL(env.STOREFRONT_URL);
+    if (!['http:', 'https:'].includes(storefrontUrl.protocol))
+      throw new Error('STOREFRONT_URL must be an http or https URL');
+  }
   return env;
 }
 

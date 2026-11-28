@@ -70,6 +70,28 @@ describe('ProductService permissions and invariants', () => {
       }),
     );
   });
+  it('generates a free slug from the name when none is given', async () => {
+    db.shop.findFirst.mockResolvedValue({ id: 2 });
+    db.product.findMany.mockResolvedValue([
+      { slug: 'oud-wood' },
+      { slug: 'oud-wood-2' },
+    ]);
+    db.product.create.mockResolvedValue({
+      stockMl: 0,
+      variants: [],
+      images: [],
+    });
+    await service.create({ ...dto, name: 'Oud Wood', slug: undefined }, user);
+    expect(db.product.findMany).toHaveBeenCalledWith({
+      where: { slug: { startsWith: 'oud-wood' } },
+      select: { slug: true },
+    });
+    expect(db.product.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ slug: 'oud-wood-3' }) as unknown,
+      }),
+    );
+  });
   it('records initial stock in the same nested creation', async () => {
     db.shop.findFirst.mockResolvedValue({ id: 2 });
     db.product.create.mockResolvedValue({

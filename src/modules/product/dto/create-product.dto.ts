@@ -47,12 +47,14 @@ export class CreateProductDto {
   @MaxLength(100)
   name: string;
 
+  // Left out, the slug is generated from the name.
+  @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsString()
   @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {
     message: 'slug must contain only lowercase letters, numbers and hyphens',
   })
   @MaxLength(100)
-  slug: string;
+  slug?: string;
 
   @IsOptional()
   @IsString()
