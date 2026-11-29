@@ -13,6 +13,12 @@ import {
 } from 'class-validator';
 import { PaginationDto } from '../../../common/pagination.dto';
 
+export type PaymentTargetDto = {
+  orderId?: number;
+  invoiceId?: number;
+  returnId?: number;
+};
+
 export class CreatePaymentDto {
   // Exactly one of orderId, invoiceId or returnId says what the money is for.
   @IsOptional()
@@ -101,4 +107,24 @@ export class PaymentQueryDto extends PaginationDto {
   @Transform(({ value }) => value === true || value === 'true')
   @IsBoolean()
   includeVoided?: boolean;
+}
+
+export class DuesQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  orderId?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  invoiceId?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  returnId?: number;
 }

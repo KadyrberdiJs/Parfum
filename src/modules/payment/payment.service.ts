@@ -10,20 +10,23 @@ import {
 } from '../../../generated/prisma/client';
 import { ownedByShopWhere, ownedOrderWhere } from '../../common/auth/ownership';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { maxMoney, sumMoney } from '../../common/money';
+import { maxMoney, sumMoney, toMoneyString } from '../../common/money';
 import { runSerializable } from '../../common/prisma/serializable-transaction';
 import { VoidDto } from '../../common/void.dto';
 import { ensureRegisterCovers, voidLedger } from '../ledger/ledger.helper';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreatePaymentDto,
+  DuesQueryDto,
   PaymentQueryDto,
+  PaymentTargetDto,
   SettleSupplierDto,
 } from './dto/payment.dto';
 import {
   findInvoiceDues,
   findOneInvoiceDues,
   findOneOrderDues,
+  presentDues,
   refundableOnReturn,
 } from './dues';
 import { presentPayment } from './payment-presenter';
@@ -66,6 +69,28 @@ export class PaymentService {
       take: query.limit,
     });
     return payments.map((payment) => presentPayment(payment));
+  }
+
+  // What a document still owes, and for a return how much can still be given back.
+  async dues(query: DuesQueryDto, user: AuthUser) {
+    const target = await this.resolveTarget(this.prisma, query, user);
+    const sourceDues =
+      'returnId' in target.link
+        ? null
+        : 'orderId' in target.link
+          ? await findOneOrderDues(this.prisma, {
+              id: target.link.orderId,
+              total: await this.orderTotal(target.link.orderId),
+            })
+          : await findOneInvoiceDues(this.prisma, {
+              id: target.link.invoiceId,
+              total: await this.invoiceTotal(target.link.invoiceId),
+            });
+    return {
+      ...(sourceDues ? presentDues(sourceDues) : {}),
+      direction: target.direction,
+      payable: toMoneyString(target.room),
+    };
   }
 
   async findOne(id: number, user: AuthUser) {
@@ -189,9 +214,25 @@ export class PaymentService {
     return payment;
   }
 
+  private async orderTotal(orderId: number) {
+    const order = await this.prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: { total: true },
+    });
+    return order.total;
+  }
+
+  private async invoiceTotal(invoiceId: number) {
+    const invoice = await this.prisma.invoice.findUniqueOrThrow({
+      where: { id: invoiceId },
+      select: { total: true },
+    });
+    return invoice.total;
+  }
+
   private resolveTarget(
     transaction: Prisma.TransactionClient,
-    dto: CreatePaymentDto,
+    dto: PaymentTargetDto,
     user: AuthUser,
   ): Promise<PaymentTarget> {
     const targets = [dto.orderId, dto.invoiceId, dto.returnId].filter(

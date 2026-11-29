@@ -16,6 +16,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { VoidDto } from '../../common/void.dto';
 import {
   CreatePaymentDto,
+  DuesQueryDto,
   PaymentQueryDto,
   SettleSupplierDto,
 } from './dto/payment.dto';
@@ -29,6 +30,11 @@ export class PaymentController {
   @Get()
   findAll(@CurrentUser() user: AuthUser, @Query() query: PaymentQueryDto) {
     return this.payments.findAll(user, query);
+  }
+
+  @Get('dues')
+  dues(@CurrentUser() user: AuthUser, @Query() query: DuesQueryDto) {
+    return this.payments.dues(query, user);
   }
 
   @Get(':id')
