@@ -241,6 +241,7 @@ async function main() {
             note: 'Initial stock (seed)',
           },
         },
+        stockCost: { create: { quantityMl: perfume.stockMl, value: 0 } },
         variants: {
           create: SIZES.map((ml) => ({
             ml,
@@ -248,6 +249,15 @@ async function main() {
             sku: `${perfume.slug}-${ml}`,
           })),
         },
+      },
+    });
+    await prisma.stockCostMove.create({
+      data: {
+        productId: created.id,
+        source: 'OPENING',
+        sourceId: created.id,
+        quantityMl: perfume.stockMl,
+        value: 0,
       },
     });
     products.set(perfume.slug, created.id);

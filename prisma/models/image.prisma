@@ -4,10 +4,10 @@
 // (see the add_images and add_storefront_content migrations); a new join table needs the same link trigger
 // and a NOT EXISTS check for its table in the delete_unlinked_image() function.
 model Image {
-  id           Int            @id @default(autoincrement())
-  url          String
-  storageKey   String?        @unique @map("storage_key")
-  createdAt    DateTime       @default(now()) @map("created_at")
+  id               Int                @id @default(autoincrement())
+  url              String
+  storageKey       String?            @unique @map("storage_key")
+  createdAt        DateTime           @default(now()) @map("created_at")
   productLinks     ProductImage[]
   homeSectionLinks HomeSectionImage[]
   homeItemLinks    HomeItemImage[]

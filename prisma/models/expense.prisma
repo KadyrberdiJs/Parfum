@@ -1,0 +1,36 @@
+model ExpenseCategory {
+  id        Int       @id @default(autoincrement())
+  shopId    Int       @map("shop_id")
+  shop      Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name      String
+  nameTk    String?   @map("name_tk")
+  nameRu    String?   @map("name_ru")
+  isActive  Boolean   @default(true) @map("is_active")
+  expenses  Expense[]
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  @@unique([shopId, name])
+  @@map("expense_categories")
+}
+
+model Expense {
+  id             Int             @id @default(autoincrement())
+  shopId         Int             @map("shop_id")
+  shop           Shop            @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  cashRegisterId Int             @map("cash_register_id")
+  cashRegister   CashRegister    @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
+  categoryId     Int             @map("category_id")
+  category       ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  amount         Decimal         @db.Decimal(12, 2)
+  note           String?
+  createdById    Int             @map("created_by_id")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  voidedAt       DateTime?       @map("voided_at")
+  voidedById     Int?            @map("voided_by_id")
+  voidReason     String?         @map("void_reason")
+
+  @@index([shopId, id])
+  @@index([categoryId])
+  @@map("expenses")
+}

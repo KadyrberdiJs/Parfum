@@ -21,6 +21,14 @@ import { CollectionModule } from './modules/collection/collection.module';
 import { GiftPackageModule } from './modules/gift-package/gift-package.module';
 import { HomeModule } from './modules/home/home.module';
 import { SitemapModule } from './modules/sitemap/sitemap.module';
+import { SupplierModule } from './modules/supplier/supplier.module';
+import { InvoiceModule } from './modules/invoice/invoice.module';
+import { StockCostModule } from './modules/stock-cost/stock-cost.module';
+import { CashRegisterModule } from './modules/cash-register/cash-register.module';
+import { PaymentModule } from './modules/payment/payment.module';
+import { ExpenseModule } from './modules/expense/expense.module';
+import { ReturnModule } from './modules/returns/return.module';
+import { BalanceModule } from './modules/balance/balance.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
@@ -42,6 +50,14 @@ import { SitemapModule } from './modules/sitemap/sitemap.module';
     GiftPackageModule,
     HomeModule,
     SitemapModule,
+    SupplierModule,
+    InvoiceModule,
+    StockCostModule,
+    CashRegisterModule,
+    PaymentModule,
+    ExpenseModule,
+    ReturnModule,
+    BalanceModule,
   ],
   controllers: [AppController],
   providers: [

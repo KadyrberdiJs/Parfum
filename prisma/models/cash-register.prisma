@@ -1,0 +1,20 @@
+enum CashRegisterType {
+  CASH
+  CARD
+}
+
+model CashRegister {
+  id        Int              @id @default(autoincrement())
+  shopId    Int              @map("shop_id")
+  shop      Shop             @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  name      String
+  type      CashRegisterType
+  isActive  Boolean          @default(true) @map("is_active")
+  payments  Payment[]
+  expenses  Expense[]
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  @@unique([shopId, name])
+  @@map("cash_registers")
+}

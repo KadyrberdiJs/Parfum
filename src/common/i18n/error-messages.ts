@@ -268,6 +268,179 @@ const EXACT: Record<string, Text> = {
     tk: 'Saýt kartasyny çap etmek üçin STOREFRONT_URL sazlamaly.',
     ru: 'Чтобы опубликовать карту сайта, задайте STOREFRONT_URL.',
   },
+  // Shops in the back office
+  'shopId is required': {
+    tk: 'Dükany saýlaň.',
+    ru: 'Выберите магазин.',
+  },
+  'Shop not found': { tk: 'Dükan tapylmady.', ru: 'Магазин не найден.' },
+  // Suppliers and invoices
+  'Supplier not found': {
+    tk: 'Üpjün ediji tapylmady.',
+    ru: 'Поставщик не найден.',
+  },
+  'Invoice not found': {
+    tk: 'Faktura tapylmady.',
+    ru: 'Накладная не найдена.',
+  },
+  'Invoice changed concurrently; reload and try again': {
+    tk: 'Faktura şol bir wagtda üýtgedildi; täzeläp, gaýtadan synanyşyň.',
+    ru: 'Накладная изменилась; обновите страницу и попробуйте снова.',
+  },
+  'The supplier must belong to the invoice shop': {
+    tk: 'Üpjün ediji fakturanyň dükanyna degişli bolmaly.',
+    ru: 'Поставщик должен относиться к магазину накладной.',
+  },
+  'Every product must belong to the invoice shop': {
+    tk: 'Ähli harytlar fakturanyň dükanyna degişli bolmaly.',
+    ru: 'Все товары должны относиться к магазину накладной.',
+  },
+  'Only draft invoices can be changed': {
+    tk: 'Diňe garalama fakturany üýtgedip bolýar.',
+    ru: 'Изменять можно только черновик накладной.',
+  },
+  'Only posted invoices can be cancelled': {
+    tk: 'Diňe geçirilen fakturany ýatyryp bolýar.',
+    ru: 'Отменить можно только проведённую накладную.',
+  },
+  'Only posted invoices can be paid': {
+    tk: 'Diňe geçirilen faktura üçin töläp bolýar.',
+    ru: 'Оплатить можно только проведённую накладную.',
+  },
+  'Only posted invoices can be returned': {
+    tk: 'Diňe geçirilen fakturadan yzyna gaýtaryp bolýar.',
+    ru: 'Вернуть можно только товар по проведённой накладной.',
+  },
+  'Void the payments of this invoice first': {
+    tk: 'Ilki bu fakturanyň tölegleri ýatyryň.',
+    ru: 'Сначала аннулируйте оплаты этой накладной.',
+  },
+  'Cancel the returns of this invoice first': {
+    tk: 'Ilki bu fakturanyň gaýtarmalaryny ýatyryň.',
+    ru: 'Сначала отмените возвраты по этой накладной.',
+  },
+  // Stock cost
+  'Stock changed concurrently; reload and try again': {
+    tk: 'Ammar şol bir wagtda üýtgedildi; täzeläp, gaýtadan synanyşyň.',
+    ru: 'Остаток изменился; обновите страницу и попробуйте снова.',
+  },
+  'Only stock with no recorded cost can be revalued': {
+    tk: 'Diňe özüne düşýän bahasy ýazylmadyk ammary bahalandyryp bolýar.',
+    ru: 'Переоценить можно только остаток без учтённой себестоимости.',
+  },
+  // Cash registers, payments and expenses
+  'Cash register not found': {
+    tk: 'Kassa tapylmady.',
+    ru: 'Касса не найдена.',
+  },
+  'Cash register changed concurrently; reload and try again': {
+    tk: 'Kassa şol bir wagtda üýtgedildi; täzeläp, gaýtadan synanyşyň.',
+    ru: 'Касса изменилась; обновите страницу и попробуйте снова.',
+  },
+  'Empty the cash register before deactivating it': {
+    tk: 'Kassany öçürmezden öň ony boşadyň.',
+    ru: 'Перед отключением кассы выведите из неё все деньги.',
+  },
+  'Not enough money in the cash register': {
+    tk: 'Kassada ýeterlik pul ýok.',
+    ru: 'В кассе недостаточно денег.',
+  },
+  'Payment not found': { tk: 'Töleg tapylmady.', ru: 'Платёж не найден.' },
+  'Payment changed concurrently; reload and try again': {
+    tk: 'Töleg şol bir wagtda üýtgedildi; täzeläp, gaýtadan synanyşyň.',
+    ru: 'Платёж изменился; обновите страницу и попробуйте снова.',
+  },
+  'Choose exactly one of orderId, invoiceId or returnId': {
+    tk: 'Sargyt, faktura ýa-da gaýtarma — diňe birini saýlaň.',
+    ru: 'Выберите ровно одно: заказ, накладную или возврат.',
+  },
+  'Payments are accepted only on confirmed or completed orders': {
+    tk: 'Töleg diňe tassyklanan ýa-da tamamlanan sargytlar üçin kabul edilýär.',
+    ru: 'Оплата принимается только по подтверждённым или выполненным заказам.',
+  },
+  'Payment is more than what is owed': {
+    tk: 'Töleg bergiden köp.',
+    ru: 'Платёж больше суммы долга.',
+  },
+  'Payment is more than the supplier is owed': {
+    tk: 'Töleg üpjün edijä bolan bergiden köp.',
+    ru: 'Платёж больше долга перед поставщиком.',
+  },
+  'Choose posted invoices of this supplier': {
+    tk: 'Bu üpjün edijiniň geçirilen fakturalaryny saýlaň.',
+    ru: 'Выберите проведённые накладные этого поставщика.',
+  },
+  'Payment is already voided': {
+    tk: 'Töleg eýýäm ýatyryldy.',
+    ru: 'Платёж уже аннулирован.',
+  },
+  'Void the payments of this order first': {
+    tk: 'Ilki bu sargydyň tölegleri ýatyryň.',
+    ru: 'Сначала аннулируйте оплаты этого заказа.',
+  },
+  'The new total is less than what was already paid': {
+    tk: 'Täze jemi eýýäm tölenen puldan az.',
+    ru: 'Новая сумма меньше уже оплаченной.',
+  },
+  'Expense category not found': {
+    tk: 'Çykdajy kategoriýasy tapylmady.',
+    ru: 'Категория расходов не найдена.',
+  },
+  'Expense not found': { tk: 'Çykdajy tapylmady.', ru: 'Расход не найден.' },
+  'Expense changed concurrently; reload and try again': {
+    tk: 'Çykdajy şol bir wagtda üýtgedildi; täzeläp, gaýtadan synanyşyň.',
+    ru: 'Расход изменился; обновите страницу и попробуйте снова.',
+  },
+  'Expense is already voided': {
+    tk: 'Çykdajy eýýäm ýatyryldy.',
+    ru: 'Расход уже аннулирован.',
+  },
+  // Returns
+  'Return not found': { tk: 'Gaýtarma tapylmady.', ru: 'Возврат не найден.' },
+  'Return changed concurrently; reload and try again': {
+    tk: 'Gaýtarma şol bir wagtda üýtgedildi; täzeläp, gaýtadan synanyşyň.',
+    ru: 'Возврат изменился; обновите страницу и попробуйте снова.',
+  },
+  'Choose exactly one of orderId or invoiceId': {
+    tk: 'Sargyt ýa-da faktura — diňe birini saýlaň.',
+    ru: 'Выберите ровно одно: заказ или накладную.',
+  },
+  'Only completed orders can be returned': {
+    tk: 'Diňe tamamlanan sargydy yzyna gaýtaryp bolýar.',
+    ru: 'Вернуть можно только выполненный заказ.',
+  },
+  'Every return line must belong to the returned document': {
+    tk: 'Gaýtarmanyň her setiri gaýtarylýan resminama degişli bolmaly.',
+    ru: 'Каждая строка возврата должна относиться к возвращаемому документу.',
+  },
+  'A line can appear only once in a return': {
+    tk: 'Bir setir gaýtarmada diňe bir gezek bolup biler.',
+    ru: 'Строка может встречаться в возврате только один раз.',
+  },
+  'Cannot return more than what is left on the line': {
+    tk: 'Setirde galandan köp gaýtaryp bolmaýar.',
+    ru: 'Нельзя вернуть больше, чем осталось по строке.',
+  },
+  'A return must be worth more than zero': {
+    tk: 'Gaýtarmanyň jemi noldan köp bolmaly.',
+    ru: 'Сумма возврата должна быть больше нуля.',
+  },
+  'Refund is more than can be given back': {
+    tk: 'Yzyna berilýän pul mümkin bolandan köp.',
+    ru: 'Сумма возврата денег больше допустимой.',
+  },
+  'Cancelled returns cannot be refunded': {
+    tk: 'Ýatyrylan gaýtarma üçin pul yzyna berilmeýär.',
+    ru: 'По отменённому возврату деньги не возвращаются.',
+  },
+  'Return is already cancelled': {
+    tk: 'Gaýtarma eýýäm ýatyryldy.',
+    ru: 'Возврат уже отменён.',
+  },
+  'Void the refunds of this return first': {
+    tk: 'Ilki bu gaýtarmanyň yzyna berlen pullaryny ýatyryň.',
+    ru: 'Сначала аннулируйте выплаты по этому возврату.',
+  },
   // Database (PrismaExceptionFilter)
   'A record with these unique values already exists': {
     tk: 'Şeýle maglumatly ýazgy eýýäm bar.',
@@ -369,6 +542,28 @@ const FIELDS: Record<string, Text> = {
     ru: 'Окончание скидки',
   },
   onSale: { tk: 'Arzanladyşly', ru: 'Со скидкой' },
+  supplierId: { tk: 'Üpjün ediji', ru: 'Поставщик' },
+  invoiceId: { tk: 'Faktura', ru: 'Накладная' },
+  orderId: { tk: 'Sargyt', ru: 'Заказ' },
+  returnId: { tk: 'Gaýtarma', ru: 'Возврат' },
+  productId: { tk: 'Haryt', ru: 'Товар' },
+  orderItemId: { tk: 'Sargydyň setiri', ru: 'Строка заказа' },
+  invoiceItemId: { tk: 'Fakturanyň setiri', ru: 'Строка накладной' },
+  invoiceIds: { tk: 'Fakturalar', ru: 'Накладные' },
+  quantityMl: { tk: 'Mukdar (ml)', ru: 'Количество (мл)' },
+  pricePerMl: { tk: '1 ml bahasy', ru: 'Цена за 1 мл' },
+  amount: { tk: 'Möçber', ru: 'Сумма' },
+  items: { tk: 'Setirler', ru: 'Строки' },
+  lines: { tk: 'Setirler', ru: 'Строки' },
+  expenses: { tk: 'Çykdajylar', ru: 'Расходы' },
+  cashRegisterId: { tk: 'Kassa', ru: 'Касса' },
+  openingBalance: { tk: 'Başlangyç galyndy', ru: 'Начальный остаток' },
+  reason: { tk: 'Sebäp', ru: 'Причина' },
+  restock: { tk: 'Ammara gaýtarmak', ru: 'Вернуть на склад' },
+  refund: { tk: 'Pul yzyna bermek', ru: 'Возврат денег' },
+  side: { tk: 'Tarap', ru: 'Сторона' },
+  dateFrom: { tk: 'Başlangyç sene', ru: 'Дата с' },
+  dateTo: { tk: 'Soňky sene', ru: 'Дата по' },
 };
 
 function field(path: string, locale: 'tk' | 'ru') {

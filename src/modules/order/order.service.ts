@@ -13,6 +13,7 @@ import {
 import { ownedOrderWhere } from '../../common/auth/ownership';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { PaginationDto } from '../../common/pagination.dto';
+import { runSerializable } from '../../common/prisma/serializable-transaction';
 import {
   cartInclude,
   CartOwner,
@@ -28,7 +29,12 @@ import { MIN_DELIVERY_FEE_TMT } from './dto/update-delivery-fee.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { giftFeeOf, groupItemsByShop, presentOrder } from './helper';
 import { buildItemSnapshot } from './order-snapshot';
-import { deductCartStock, returnOrderStock } from './order-stock';
+import {
+  deductCartStock,
+  postOrderCost,
+  restoreOrderCost,
+  returnOrderStock,
+} from './order-stock';
 import { LoadedOrder, orderInclude, OrderOwner } from './order.types';
 
 type GiftChoice = {
@@ -72,6 +78,7 @@ export class OrderService {
         dto,
         gift,
       );
+      for (const order of orders) await postOrderCost(transaction, order);
       await transaction.cartItem.deleteMany({ where: { cartId: cart.id } });
       return {
         orders: orders.map((order) => presentOrder(order)),
@@ -167,6 +174,7 @@ export class OrderService {
         throw new BadRequestException('Only pending orders can be cancelled');
       }
       await returnOrderStock(transaction, order, owner.user?.id ?? null);
+      await restoreOrderCost(transaction, order);
       const updated = await transaction.order.update({
         where: { id: order.id },
         data: { status: OrderStatus.CANCELLED },
@@ -204,7 +212,9 @@ export class OrderService {
           status === OrderStatus.CANCELLED &&
           order.status !== OrderStatus.CANCELLED;
         if (isNewlyCancelled) {
+          await this.ensureNoLivePayments(transaction, order.id);
           await returnOrderStock(transaction, order, user.id);
+          await restoreOrderCost(transaction, order);
         }
         const updated = await transaction.order.update({
           where: { id: order.id },
@@ -237,11 +247,13 @@ export class OrderService {
         );
       }
       const nextFee = new Prisma.Decimal(deliveryFee);
+      const nextTotal = order.itemsTotal.plus(giftFeeOf(order)).plus(nextFee);
+      await this.ensureTotalCoversPayments(transaction, order.id, nextTotal);
       const updated = await transaction.order.update({
         where: { id: order.id },
         data: {
           deliveryFee: nextFee,
-          total: order.itemsTotal.plus(giftFeeOf(order)).plus(nextFee),
+          total: nextTotal,
         },
         include: orderInclude,
       });
@@ -521,30 +533,45 @@ export class OrderService {
     }
   }
 
+  private async ensureNoLivePayments(
+    transaction: Prisma.TransactionClient,
+    orderId: number,
+  ) {
+    const livePayments = await transaction.payment.count({
+      where: { orderId, voidedAt: null },
+    });
+    if (livePayments > 0) {
+      throw new BadRequestException('Void the payments of this order first');
+    }
+  }
+
+  private async ensureTotalCoversPayments(
+    transaction: Prisma.TransactionClient,
+    orderId: number,
+    nextTotal: Prisma.Decimal,
+  ) {
+    const payments = await transaction.payment.aggregate({
+      where: { orderId, voidedAt: null },
+      _sum: { amount: true },
+    });
+    if (nextTotal.lessThan(payments._sum.amount ?? 0)) {
+      throw new BadRequestException(
+        'The new total is less than what was already paid',
+      );
+    }
+  }
+
   private hashToken(token: string) {
     return createHash('sha256').update(token).digest('hex');
   }
 
-  private async transaction<T>(
+  private transaction<T>(
     operation: (transaction: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        return await this.prisma.$transaction(operation, {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        });
-      } catch (error) {
-        if (
-          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-          error.code !== 'P2034'
-        )
-          throw error;
-        if (attempt === 2)
-          throw new ConflictException(
-            'Order changed concurrently; reload and try again',
-          );
-      }
-    }
-    throw new ConflictException('Could not process order');
+    return runSerializable(
+      this.prisma,
+      operation,
+      'Order changed concurrently; reload and try again',
+    );
   }
 }

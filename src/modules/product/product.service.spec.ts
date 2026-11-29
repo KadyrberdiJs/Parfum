@@ -23,6 +23,7 @@ describe('ProductService permissions and invariants', () => {
       findUnique: jest.fn(),
       findMany: jest.fn(),
     },
+    stockCostMove: { create: jest.fn() },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   };
@@ -67,6 +68,7 @@ describe('ProductService permissions and invariants', () => {
           ...dto,
           stockMl: 0,
           stockMovements: undefined,
+          stockCost: { create: { quantityMl: 0, value: 0 } },
           variants: { create: dto.variants },
         },
       }),
@@ -97,6 +99,7 @@ describe('ProductService permissions and invariants', () => {
   it('records initial stock in the same nested creation', async () => {
     db.shop.findFirst.mockResolvedValue({ id: 2 });
     db.product.create.mockResolvedValue({
+      id: 42,
       stockMl: 500,
       variants: [],
       images: [],
@@ -108,6 +111,7 @@ describe('ProductService permissions and invariants', () => {
           ...dto,
           stockMl: 500,
           variants: { create: dto.variants },
+          stockCost: { create: { quantityMl: 500, value: 0 } },
           stockMovements: {
             create: {
               type: 'REFILL',
@@ -120,6 +124,15 @@ describe('ProductService permissions and invariants', () => {
         },
       }),
     );
+    expect(db.stockCostMove.create).toHaveBeenCalledWith({
+      data: {
+        productId: 42,
+        source: 'OPENING',
+        sourceId: 42,
+        quantityMl: 500,
+        value: 0,
+      },
+    });
   });
   it('scopes update and deletion to the current owner', async () => {
     db.product.update.mockResolvedValue({

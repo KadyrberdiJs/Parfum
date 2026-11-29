@@ -17,6 +17,13 @@ describe('Shared perfume stock', () => {
     },
     productVariant: { findMany: jest.fn() },
     stockMovement: { create: jest.fn(), findMany: jest.fn() },
+    stockCost: { findMany: jest.fn(), upsert: jest.fn() },
+    stockCostMove: {
+      create: jest.fn(),
+      createMany: jest.fn(),
+      findMany: jest.fn(),
+      updateMany: jest.fn(),
+    },
     $transaction: jest.fn(),
   };
   let service: ProductStockService;
@@ -26,6 +33,9 @@ describe('Shared perfume stock', () => {
       (fn: (tx: unknown) => Promise<unknown>) => fn(db),
     );
     db.product.findFirst.mockResolvedValue({ id: 1 });
+    db.stockMovement.create.mockResolvedValue({ id: 99 });
+    db.stockCost.findMany.mockResolvedValue([]);
+    db.stockCostMove.findMany.mockResolvedValue([]);
     db.product.updateMany.mockResolvedValue({ count: 1 });
     db.product.findUniqueOrThrow.mockResolvedValue({ stockMl: 450 });
     db.productVariant.findMany.mockResolvedValue([

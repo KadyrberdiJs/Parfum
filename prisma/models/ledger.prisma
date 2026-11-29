@@ -1,0 +1,41 @@
+enum LedgerAccount {
+  SUPPLIER
+  REGISTER
+}
+
+enum LedgerSource {
+  INVOICE
+  RETURN
+  PAYMENT
+  EXPENSE
+  REGISTER_OPENING
+}
+
+// Signed money movements. A negative supplier balance means we owe the supplier.
+model LedgerEntry {
+  id          Int           @id @default(autoincrement())
+  shopId      Int           @map("shop_id")
+  shop        Shop          @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  account     LedgerAccount
+  ownerId     Int           @map("owner_id")
+  amount      Decimal       @db.Decimal(14, 2)
+  source      LedgerSource
+  sourceId    Int           @map("source_id")
+  isVoid      Boolean       @default(false) @map("is_void")
+  createdById Int?          @map("created_by_id")
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  @@index([account, ownerId, id])
+  @@index([source, sourceId])
+  @@map("ledger_entries")
+}
+
+// Running total of the ledger per account, kept in the same transaction as each entry.
+model Balance {
+  account LedgerAccount
+  ownerId Int           @map("owner_id")
+  balance Decimal       @default(0) @db.Decimal(14, 2)
+
+  @@id([account, ownerId])
+  @@map("balances")
+}

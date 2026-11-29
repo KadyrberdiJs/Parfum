@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
-import { Prisma } from '../../../generated/prisma/client';
+import { Prisma, StockMovementType } from '../../../generated/prisma/client';
 import { LoadedCart } from '../cart/cart.types';
+import { postCostMoves, voidCostMoves } from '../stock-cost/stock-cost.helper';
 import { LoadedOrder } from './order.types';
 
 type MillilitreItem = {
@@ -13,7 +14,7 @@ type MillilitreItem = {
 type StockChange = {
   productId: number;
   deltaMl: number;
-  type: 'SALE' | 'RETURN';
+  type: StockMovementType;
   actorId: number | null;
   note: string;
 };
@@ -99,4 +100,41 @@ export async function returnOrderStock(
       note: `Order #${order.id} cancelled`,
     });
   }
+}
+
+function orderCostLines(order: LoadedOrder, direction: 1 | -1) {
+  return order.items.map((item) => ({
+    productId: item.productId,
+    sourceItemId: item.id,
+    quantityMl: direction * item.ml * item.quantity,
+  }));
+}
+
+// Cost of goods sold: each order line leaves the shelf at the current average cost.
+export function postOrderCost(
+  transaction: Prisma.TransactionClient,
+  order: LoadedOrder,
+) {
+  return postCostMoves(
+    transaction,
+    { source: 'ORDER', sourceId: order.id },
+    orderCostLines(order, -1),
+  );
+}
+
+export async function restoreOrderCost(
+  transaction: Prisma.TransactionClient,
+  order: LoadedOrder,
+) {
+  const voided = await voidCostMoves(transaction, {
+    source: 'ORDER',
+    sourceId: order.id,
+  });
+  if (voided > 0) return;
+  // Orders placed before cost tracking have no moves to undo; their stock comes back at the average.
+  await postCostMoves(
+    transaction,
+    { source: 'ORDER', sourceId: order.id },
+    orderCostLines(order, 1),
+  );
 }

@@ -1,0 +1,33 @@
+enum PaymentDirection {
+  IN
+  OUT
+}
+
+model Payment {
+  id             Int              @id @default(autoincrement())
+  shopId         Int              @map("shop_id")
+  shop           Shop             @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  direction      PaymentDirection
+  cashRegisterId Int              @map("cash_register_id")
+  cashRegister   CashRegister     @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
+  amount         Decimal          @db.Decimal(12, 2)
+  orderId        Int?             @map("order_id")
+  order          Order?           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  invoiceId      Int?             @map("invoice_id")
+  invoice        Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  returnId       Int?             @map("return_id")
+  productReturn  ProductReturn?   @relation(fields: [returnId], references: [id], onDelete: Restrict)
+  note           String?
+  createdById    Int              @map("created_by_id")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  voidedAt       DateTime?        @map("voided_at")
+  voidedById     Int?             @map("voided_by_id")
+  voidReason     String?          @map("void_reason")
+
+  @@index([shopId, id])
+  @@index([orderId])
+  @@index([invoiceId])
+  @@index([returnId])
+  @@index([cashRegisterId, id])
+  @@map("payments")
+}

@@ -11,6 +11,7 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { PaginationDto } from '../../common/pagination.dto';
 import { StockMovementDto } from './dto/stock-movement.dto';
 import { StockSaleDto } from './dto/stock-sale.dto';
+import { postCostMoves } from '../stock-cost/stock-cost.helper';
 @Injectable()
 export class ProductStockService {
   constructor(private readonly prisma: PrismaService) {}
@@ -111,8 +112,12 @@ export class ProductStockService {
       where: { id: productId },
       select: { stockMl: true },
     });
-    return tx.stockMovement.create({
+    const movement = await tx.stockMovement.create({
       data: { productId, ...dto, balanceMl: updated.stockMl, actorId: user.id },
     });
+    await postCostMoves(tx, { source: 'ADJUSTMENT', sourceId: movement.id }, [
+      { productId, quantityMl: dto.deltaMl },
+    ]);
+    return movement;
   }
 }

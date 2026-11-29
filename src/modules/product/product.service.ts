@@ -68,29 +68,44 @@ export class ProductService {
       productData.slug ?? (await this.generateFreeSlug(productData.name));
 
     try {
-      const product = await this.prisma.product.create({
-        data: {
-          ...productData,
-          ...discountData,
-          slug,
-          stockMl,
-          stockMovements:
-            stockMl > 0
-              ? {
-                  create: {
-                    type: 'REFILL',
-                    deltaMl: stockMl,
-                    balanceMl: stockMl,
-                    actorId: user.id,
-                    note: 'Initial stock',
-                  },
-                }
-              : undefined,
-          variants: {
-            create: variants,
+      const product = await this.prisma.$transaction(async (transaction) => {
+        const created = await transaction.product.create({
+          data: {
+            ...productData,
+            ...discountData,
+            slug,
+            stockMl,
+            stockMovements:
+              stockMl > 0
+                ? {
+                    create: {
+                      type: 'REFILL',
+                      deltaMl: stockMl,
+                      balanceMl: stockMl,
+                      actorId: user.id,
+                      note: 'Initial stock',
+                    },
+                  }
+                : undefined,
+            stockCost: { create: { quantityMl: stockMl, value: 0 } },
+            variants: {
+              create: variants,
+            },
           },
-        },
-        include: { variants: true, images: orderedImages },
+          include: { variants: true, images: orderedImages },
+        });
+        if (stockMl > 0) {
+          await transaction.stockCostMove.create({
+            data: {
+              productId: created.id,
+              source: 'OPENING',
+              sourceId: created.id,
+              quantityMl: stockMl,
+              value: 0,
+            },
+          });
+        }
+        return created;
       });
       return this.present(product);
     } catch (e) {

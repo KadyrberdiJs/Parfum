@@ -89,6 +89,14 @@ describe('OrderService checkout, guest cookies, edits, delivery fees, and cancel
     cartItem: { deleteMany: jest.fn() },
     product: { updateMany: jest.fn(), findUniqueOrThrow: jest.fn() },
     stockMovement: { create: jest.fn() },
+    stockCost: { findMany: jest.fn(), upsert: jest.fn() },
+    stockCostMove: {
+      create: jest.fn(),
+      createMany: jest.fn(),
+      findMany: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    payment: { count: jest.fn(), aggregate: jest.fn() },
     giftPackage: { findFirst: jest.fn() },
     order: {
       create: jest.fn(),
@@ -110,6 +118,10 @@ describe('OrderService checkout, guest cookies, edits, delivery fees, and cancel
     db.$transaction.mockImplementation(
       (fn: (tx: unknown) => Promise<unknown>) => fn(db),
     );
+    db.stockCost.findMany.mockResolvedValue([]);
+    db.stockCostMove.findMany.mockResolvedValue([]);
+    db.payment.count.mockResolvedValue(0);
+    db.payment.aggregate.mockResolvedValue({ _sum: { amount: null } });
     db.product.updateMany.mockResolvedValue({ count: 1 });
     db.product.findUniqueOrThrow.mockResolvedValue({ stockMl: 120 });
     db.order.create.mockImplementation(
@@ -687,6 +699,71 @@ describe('OrderService checkout, guest cookies, edits, delivery fees, and cancel
         note: 'Order #77 cancelled',
       },
     });
+  });
+
+  it('records the cost of goods sold for every placed order line', async () => {
+    const variant = makeVariant(11, 10, '15.00');
+    db.cart.findUnique.mockResolvedValue(makeCart([{ variant, quantity: 2 }]));
+    db.stockCost.findMany.mockResolvedValue([
+      { productId: 100, quantityMl: 200, value: new Prisma.Decimal('100.00') },
+    ]);
+
+    await service.placeOrder(
+      { userId: customer.id },
+      {
+        fullName: 'Aman Amanov',
+        phone: '+99365000000',
+        fulfillmentType: FulfillmentType.PICKUP,
+      },
+    );
+
+    expect(db.stockCostMove.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          productId: 100,
+          source: 'ORDER',
+          quantityMl: -20,
+          value: new Prisma.Decimal('-10.00'),
+        }),
+      ],
+    });
+  });
+
+  it('refuses to cancel an order that still has live payments', async () => {
+    db.order.findFirst.mockResolvedValue({
+      id: 77,
+      shopId: 10,
+      status: OrderStatus.CONFIRMED,
+      items: [],
+    });
+    db.payment.count.mockResolvedValue(1);
+
+    await expect(
+      service.updateStatus(77, OrderStatus.CANCELLED, seller),
+    ).rejects.toThrow('Void the payments of this order first');
+    expect(db.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses a delivery fee that would push the total below what was paid', async () => {
+    db.order.findFirst.mockResolvedValue({
+      id: 77,
+      shopId: 10,
+      status: OrderStatus.CONFIRMED,
+      fulfillmentType: FulfillmentType.DELIVERY,
+      itemsTotal: new Prisma.Decimal('70.00'),
+      deliveryFee: new Prisma.Decimal('40.00'),
+      giftFee: new Prisma.Decimal('0'),
+      total: new Prisma.Decimal('110.00'),
+      items: [],
+    });
+    db.payment.aggregate.mockResolvedValue({
+      _sum: { amount: new Prisma.Decimal('110.00') },
+    });
+
+    await expect(service.updateDeliveryFee(77, 20, seller)).rejects.toThrow(
+      'The new total is less than what was already paid',
+    );
+    expect(db.order.update).not.toHaveBeenCalled();
   });
 
   it('rejects changing status of a completed or already cancelled order', async () => {

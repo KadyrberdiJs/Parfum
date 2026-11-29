@@ -1,0 +1,37 @@
+enum StockCostSource {
+  OPENING
+  INVOICE
+  ORDER
+  RETURN
+  ADJUSTMENT
+  REVALUE
+}
+
+// Running total of the moves below: what the millilitres on the shelf cost us.
+model StockCost {
+  productId  Int      @id @map("product_id")
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantityMl Int      @map("quantity_ml")
+  value      Decimal  @db.Decimal(14, 2)
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("stock_costs")
+}
+
+model StockCostMove {
+  id           Int             @id @default(autoincrement())
+  productId    Int             @map("product_id")
+  product      Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  source       StockCostSource
+  sourceId     Int             @map("source_id")
+  sourceItemId Int?            @map("source_item_id")
+  quantityMl   Int             @map("quantity_ml")
+  value        Decimal         @db.Decimal(14, 2)
+  isVoid       Boolean         @default(false) @map("is_void")
+  createdAt    DateTime        @default(now()) @map("created_at")
+
+  @@index([productId, id])
+  @@index([source, sourceId])
+  @@index([sourceItemId])
+  @@map("stock_cost_moves")
+}

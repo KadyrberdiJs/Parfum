@@ -1,0 +1,14 @@
+enum DocumentKind {
+  INVOICE
+  RETURN
+}
+
+model DocumentCounter {
+  shopId     Int          @map("shop_id")
+  shop       Shop         @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  kind       DocumentKind
+  lastNumber Int          @map("last_number")
+
+  @@id([shopId, kind])
+  @@map("document_counters")
+}
