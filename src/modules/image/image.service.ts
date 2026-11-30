@@ -19,7 +19,14 @@ export type OptimizeImageJobData = {
   storageKey: string;
 };
 
-const MAX_IMAGE_SIDE_PX = 1600;
+type ImageVersions = { full: StoredFile; detail: StoredFile; card: StoredFile };
+
+// Full screen on a desktop monitor (lightbox, hero banner).
+const FULL_SIDE_PX = 1920;
+// Product page photo: full phone width at 3x density, half a laptop screen at 2x.
+const DETAIL_SIDE_PX = 1200;
+// Product cards, search and cart: a phone grid column at 3x, a desktop grid column at 2x.
+const CARD_SIDE_PX = 600;
 const AVIF_QUALITY = 65;
 // sharp reports AVIF input as "heif".
 const ACCEPTED_INPUT_FORMATS = new Set(['jpeg', 'png', 'webp', 'heif']);
@@ -88,7 +95,7 @@ export class ImageService implements OnApplicationBootstrap {
     }
   }
 
-  // Resizes a stored upload to fit 1600px, converts it to AVIF and atomically swaps the DB reference.
+  // Saves full, detail and card AVIF versions of a stored upload and atomically swaps them into the DB row.
   async optimizeStoredImage({ imageId, storageKey }: OptimizeImageJobData) {
     const image = await this.prisma.image.findFirst({
       where: { id: imageId, storageKey },
@@ -99,16 +106,14 @@ export class ImageService implements OnApplicationBootstrap {
     const rawContent = await this.storage.read(storageKey);
     if (!rawContent) return;
 
-    const optimizedContent = await this.optimizeBuffer(rawContent);
-    const optimizedFile = await this.storage.save(optimizedContent, 'avif');
-
+    const versions = await this.saveVersions(rawContent);
     const wasUpdated = await this.replaceImageReference(
       imageId,
       storageKey,
-      optimizedFile,
+      versions,
     );
     if (!wasUpdated) {
-      await this.storage.delete(optimizedFile.storageKey);
+      await this.discard(Object.values(versions));
       return;
     }
 
@@ -136,22 +141,46 @@ export class ImageService implements OnApplicationBootstrap {
     }
   }
 
+  private async saveVersions(content: Buffer): Promise<ImageVersions> {
+    const savedFiles: StoredFile[] = [];
+    const saveVersion = async (maxSidePx: number) => {
+      const resizedContent = await this.encodeAvif(content, maxSidePx);
+      const file = await this.storage.save(resizedContent, 'avif');
+      savedFiles.push(file);
+      return file;
+    };
+    try {
+      return {
+        full: await saveVersion(FULL_SIDE_PX),
+        detail: await saveVersion(DETAIL_SIDE_PX),
+        card: await saveVersion(CARD_SIDE_PX),
+      };
+    } catch (error) {
+      await this.discard(savedFiles);
+      throw error;
+    }
+  }
+
   private async replaceImageReference(
     imageId: number,
     previousStorageKey: string,
-    optimizedFile: StoredFile,
+    versions: ImageVersions,
   ) {
     try {
       const { count } = await this.prisma.image.updateMany({
         where: { id: imageId, storageKey: previousStorageKey },
         data: {
-          url: optimizedFile.url,
-          storageKey: optimizedFile.storageKey,
+          url: versions.full.url,
+          storageKey: versions.full.storageKey,
+          detailUrl: versions.detail.url,
+          detailStorageKey: versions.detail.storageKey,
+          cardUrl: versions.card.url,
+          cardStorageKey: versions.card.storageKey,
         },
       });
       return count > 0;
     } catch (error) {
-      await this.storage.delete(optimizedFile.storageKey);
+      await this.discard(Object.values(versions));
       throw error;
     }
   }
@@ -177,12 +206,12 @@ export class ImageService implements OnApplicationBootstrap {
     }
   }
 
-  private optimizeBuffer(content: Buffer) {
+  private encodeAvif(content: Buffer, maxSidePx: number) {
     return sharp(content)
       .rotate()
       .resize({
-        width: MAX_IMAGE_SIDE_PX,
-        height: MAX_IMAGE_SIDE_PX,
+        width: maxSidePx,
+        height: maxSidePx,
         fit: 'inside',
         withoutEnlargement: true,
       })

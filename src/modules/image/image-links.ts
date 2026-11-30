@@ -5,6 +5,8 @@ export const MAX_IMAGES_PER_OWNER = 20;
 export const publicImageFields = {
   id: true,
   url: true,
+  detailUrl: true,
+  cardUrl: true,
 } satisfies Prisma.ImageSelect;
 
 export type ImageLink = {

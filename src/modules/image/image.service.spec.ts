@@ -35,12 +35,13 @@ describe('ImageService', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
-    storage.save.mockImplementation((_content: Buffer, extension: string) =>
-      Promise.resolve({
-        storageKey: `images/test.${extension}`,
-        url: `/uploads/images/test.${extension}`,
-      }),
-    );
+    storage.save.mockImplementation((_content: Buffer, extension: string) => {
+      const name = `test-${storage.save.mock.calls.length}.${extension}`;
+      return Promise.resolve({
+        storageKey: `images/${name}`,
+        url: `/uploads/images/${name}`,
+      });
+    });
     db.image.findFirst.mockResolvedValue({ id: 7 });
     db.image.updateMany.mockResolvedValue({ count: 1 });
     db.imageFileDeletion.upsert.mockResolvedValue({});
@@ -56,7 +57,7 @@ describe('ImageService', () => {
     const stored = await service.storeUploads([upload(png)]);
     expect(storage.save).toHaveBeenCalledWith(png, 'png');
     expect(stored).toEqual([
-      { storageKey: 'images/test.png', url: '/uploads/images/test.png' },
+      { storageKey: 'images/test-1.png', url: '/uploads/images/test-1.png' },
     ]);
   });
 
@@ -99,24 +100,37 @@ describe('ImageService', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('shrinks large stored images to fit 1600px, saves AVIF, updates DB and deletes the raw file', async () => {
+  it('saves full, detail and card AVIF versions, updates DB and deletes the raw file', async () => {
     storage.read.mockResolvedValue(await solidPng(3200, 1000));
     await service.optimizeStoredImage({
       imageId: 7,
       storageKey: 'images/raw.png',
     });
 
-    const [content, extension] = storage.save.mock.calls[0] as [Buffer, string];
-    const metadata = await sharp(content).metadata();
-    expect(extension).toBe('avif');
-    expect(metadata.format).toBe('heif');
-    expect(metadata.compression).toBe('av1');
-    expect([metadata.width, metadata.height]).toEqual([1600, 500]);
+    const savedSizes: [number, number][] = [];
+    for (const [content, extension] of storage.save.mock.calls as [
+      Buffer,
+      string,
+    ][]) {
+      const metadata = await sharp(content).metadata();
+      expect(extension).toBe('avif');
+      expect(metadata.compression).toBe('av1');
+      savedSizes.push([metadata.width, metadata.height]);
+    }
+    expect(savedSizes).toEqual([
+      [1920, 600],
+      [1200, 375],
+      [600, 188],
+    ]);
     expect(db.image.updateMany).toHaveBeenCalledWith({
       where: { id: 7, storageKey: 'images/raw.png' },
       data: {
-        url: '/uploads/images/test.avif',
-        storageKey: 'images/test.avif',
+        url: '/uploads/images/test-1.avif',
+        storageKey: 'images/test-1.avif',
+        detailUrl: '/uploads/images/test-2.avif',
+        detailStorageKey: 'images/test-2.avif',
+        cardUrl: '/uploads/images/test-3.avif',
+        cardStorageKey: 'images/test-3.avif',
       },
     });
     expect(storage.delete).toHaveBeenCalledWith('images/raw.png');
@@ -128,9 +142,27 @@ describe('ImageService', () => {
       imageId: 7,
       storageKey: 'images/raw.png',
     });
-    const [content] = storage.save.mock.calls[0] as [Buffer];
-    const metadata = await sharp(content).metadata();
+    const [fullContent] = storage.save.mock.calls[0] as [Buffer];
+    const metadata = await sharp(fullContent).metadata();
     expect([metadata.width, metadata.height]).toEqual([300, 200]);
+  });
+
+  it('removes already saved versions when saving the next one fails', async () => {
+    storage.read.mockResolvedValue(await solidPng(300, 200));
+    storage.save
+      .mockResolvedValueOnce({
+        storageKey: 'images/full.avif',
+        url: '/uploads/images/full.avif',
+      })
+      .mockRejectedValueOnce(new Error('disk full'));
+    await expect(
+      service.optimizeStoredImage({
+        imageId: 7,
+        storageKey: 'images/raw.png',
+      }),
+    ).rejects.toThrow('disk full');
+    expect(storage.delete).toHaveBeenCalledWith('images/full.avif');
+    expect(db.image.updateMany).not.toHaveBeenCalled();
   });
 
   it('skips optimization when the image row was already removed or replaced', async () => {
@@ -143,18 +175,20 @@ describe('ImageService', () => {
     expect(storage.save).not.toHaveBeenCalled();
   });
 
-  it('discards the optimized AVIF when the image is deleted concurrently', async () => {
+  it('discards every optimized version when the image is deleted concurrently', async () => {
     storage.read.mockResolvedValue(await solidPng(300, 200));
     db.image.updateMany.mockResolvedValue({ count: 0 });
     await service.optimizeStoredImage({
       imageId: 7,
       storageKey: 'images/raw.png',
     });
-    expect(storage.delete).toHaveBeenCalledWith('images/test.avif');
+    expect(storage.delete).toHaveBeenCalledWith('images/test-1.avif');
+    expect(storage.delete).toHaveBeenCalledWith('images/test-2.avif');
+    expect(storage.delete).toHaveBeenCalledWith('images/test-3.avif');
     expect(storage.delete).not.toHaveBeenCalledWith('images/raw.png');
   });
 
-  it('discards the optimized AVIF and rethrows when updating the database fails', async () => {
+  it('discards every optimized version and rethrows when updating the database fails', async () => {
     storage.read.mockResolvedValue(await solidPng(300, 200));
     db.image.updateMany.mockRejectedValue(new Error('database timeout'));
     await expect(
@@ -163,7 +197,9 @@ describe('ImageService', () => {
         storageKey: 'images/raw.png',
       }),
     ).rejects.toThrow('database timeout');
-    expect(storage.delete).toHaveBeenCalledWith('images/test.avif');
+    expect(storage.delete).toHaveBeenCalledWith('images/test-1.avif');
+    expect(storage.delete).toHaveBeenCalledWith('images/test-2.avif');
+    expect(storage.delete).toHaveBeenCalledWith('images/test-3.avif');
   });
 
   it('queues the replaced raw file for cleanup if deleting it immediately fails', async () => {

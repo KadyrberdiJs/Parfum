@@ -7,6 +7,11 @@ model Image {
   id               Int                @id @default(autoincrement())
   url              String
   storageKey       String?            @unique @map("storage_key")
+  // Smaller versions made by the optimization job; null until it runs and for external images.
+  detailUrl        String?            @map("detail_url")
+  detailStorageKey String?            @unique @map("detail_storage_key")
+  cardUrl          String?            @map("card_url")
+  cardStorageKey   String?            @unique @map("card_storage_key")
   createdAt        DateTime           @default(now()) @map("created_at")
   productLinks     ProductImage[]
   homeSectionLinks HomeSectionImage[]
